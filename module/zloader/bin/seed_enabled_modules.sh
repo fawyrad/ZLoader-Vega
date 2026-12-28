@@ -65,7 +65,7 @@ rm "$TMP" 2>/dev/null || :
 # 同步到 tmpfs：未显式传 LSPDIR 时按已部署 loader 的位置探测。
 if [ -z "$LSPDIR" ]; then
     for _base in /dev /debug_ramdisk; do
-        _d="$_base/zloader-lsposed"
+        if [ "$_base" = "/dev" ]; then _d="$_base/.zloader/lsposed"; else _d="$_base/zloader-lsposed"; fi
         if [ -f "$_d/liblsposed_loader.so" ]; then
             LSPDIR="$_d"
             break

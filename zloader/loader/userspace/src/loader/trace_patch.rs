@@ -318,15 +318,11 @@ fn wait_syscall_stop(pid: i32, timeout: std::time::Duration) -> Result<()> {
 /// 风险：注入 zygote 影响所有后续 App，所以调用方用开关文件把关。
 
 
-/// 临时 Root 的 broker socket 优先跟随 `ZLOADER_VARDIR`；主路径不存在时
-/// 回退历史固定路径，兼容仍按常驻目录启动的旧 companion。
-fn companion_broker_path_in(vardir: &str) -> String {
-    let local = format!("{vardir}/companion_broker.sock");
-    if Path::new(&local).exists() {
-        local
-    } else {
-        "/data/adb/zloader-vector/companion_broker.sock".to_string()
-    }
+/// v0.6.4-129 P1：broker 监听套接字固定使用无特征中性短名 `/dev/.d/b`，
+/// 不再随 `ZLOADER_VARDIR` 拼接 `companion_broker.sock`，避免 `/proc/net/unix`
+/// 暴露 `/data/adb`、`zloader`、`companion` 等敏感关键词；保留入参兼容旧调用。
+fn companion_broker_path_in(_vardir: &str) -> String {
+    common::sock::COMPANION_BROKER_SOCK.to_string()
 }
 
 /// v0.1-beta10：为目标进程建立匿名 socketpair 控制通道，并通过 pidfd_getfd 取回对端转交 zl_companion。

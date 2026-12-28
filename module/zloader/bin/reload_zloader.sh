@@ -6,7 +6,7 @@ MODULES_DIR=${ZLOADER_MODULES_DIR:-/data/adb/modules}
 _md=${0%/*}; [ "$_md" = "$0" ] && _md=.
 MODDIR=$(cd "$_md/.." 2>/dev/null && pwd); [ -n "$MODDIR" ] || MODDIR=/data/adb/modules/zloader_core
 . "$MODDIR/bin/common_lib.sh"
-LSPDIR=/dev/zloader-lsposed
+LSPDIR=/dev/.zloader/lsposed
 [ -f "$LSPDIR/liblsposed_loader.so" ] || LSPDIR=/debug_ramdisk/zloader-lsposed
 SOFT=0; [ "$1" = --soft ] && SOFT=1
 LATE_MODE=0; [ "${ZLB_LATE_LOAD:-0}" = 1 ] && LATE_MODE=1
@@ -38,8 +38,9 @@ ensure_staging() {
     fi
     if [ ! -f "$LSPDIR/liblsposed_loader.so" ]; then
         for _base in /dev /debug_ramdisk; do
-            _d="$_base/zloader-lsposed"; mkdir -p "$_d" 2>/dev/null || continue
-            chmod 0755 "$_d" 2>/dev/null
+            if [ "$_base" = "/dev" ]; then _d="$_base/.zloader/lsposed"; else _d="$_base/zloader-lsposed"; fi
+            mkdir -p "$_d" 2>/dev/null || continue
+            zl_secure_lspdir "$_d"
             cp -f "$MODDIR/lib/liblsposed_loader.so" "$_d/" 2>/dev/null && { LSPDIR="$_d"; break; }
         done
     fi
@@ -59,7 +60,7 @@ ensure_staging() {
     publish_lsposed_uids || return 1
     ensure_dynamic_execmem || return 1
     if [ -f "$VARDIR/enabled_modules.list" ]; then cp -f "$VARDIR/enabled_modules.list" "$LSPDIR/enabled_modules.list" 2>/dev/null; chmod 0644 "$LSPDIR/enabled_modules.list" 2>/dev/null; else rm "$LSPDIR/enabled_modules.list" 2>/dev/null || :; fi
-    chmod 0755 "$LSPDIR" 2>/dev/null
+    zl_secure_lspdir "$LSPDIR"
     for _f in liblsposed_loader.so liblsposed.so primary_framework.id liblsposed_loader32.so liblsposed32.so; do [ -f "$LSPDIR/$_f" ] && chmod 0644 "$LSPDIR/$_f" 2>/dev/null; done
     chcon -R u:object_r:system_file:s0 "$LSPDIR" 2>/dev/null
     echo "late staging rebuilt: $LSPDIR"; return 0

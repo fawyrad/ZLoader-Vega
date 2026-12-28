@@ -1,3 +1,67 @@
+## v0.6.4-129 受控目录 0711 穿越修复与 Unix 套接字去特征化 (versionCode=604)
+
+- **版本口径**：开发基线 `v0.6.4-127-ea95e-release`，目标版本推进至 `v0.6.4-129-<sha5>-release`，`versionCode` 严格维持 `604`；旧版 127/126/125/123 归档原样保留，仅输出内部归档三件套，不创建公开 Release/Tag，不执行 `git push`。
+- **P0 掉权访问与标签修复**：`/dev/.zloader` 与 `/dev/.zloader/lsposed` 权限由 0710/0750 统一调整为 `0711`（owner 保持 `1000:0`），为父目录 `/dev/.zloader` 补齐 `u:object_r:system_file:s0` 标签（与子目录一致），修复 shell(2000) 与掉权后作用域 App 无法穿越读取载荷、寄生管理器冷重启打不开的问题；不新增任何 sepolicy 规则。
+- **P1 Unix 套接字去特征化**：scope 同步套接字改绑 `/dev/.d/s`，companion broker 改绑 `/dev/.d/b`，legacy companion 回退改绑 `/dev/.d/c`；`/dev/.d` 为受控 0711 owner 1000:0 + `system_file` 隐藏目录，`/proc/net/unix` 不再暴露 `zloader`/`lsposed`/`scope.sock`/`companion`/`/data/adb` 等关键词；保留 0660 root:root + `SO_PEERCRED`（scope）与 0600 root:root（broker）鉴权。同步更新 loader/userspace、companion、common、api/lsposed-loader、module/zloader 脚本与诊断断言；重启/卸载清理旧套接字文件，并在载荷目录保留指向 `/dev/.d/s` 的只读兼容符号链接以兼容既有 vectord/lspd 客户端。
+- **门禁与验证**：版本占位、运行时版本串、WebUI/mock 与 xbuild 门禁同步 `v0.6.4-129`；xbuild 新增 129 P0/P1 校验（0711+父目录标签、中性短名、全链路引用、旧 socket 清理）。`cargo check`（0 warning）、全量单测、`tools/run_host_tests.sh`、`tools/test_customize_preserve.sh`、`sh -n`、`node --check`、`xbuild pack --variant release`、`xbuild audit` 与独立双清单复算结果见 Build Receipt。
+
+## v0.6.4-127 回退 P0 私有 ELF 严格化并完整保留 P1 受控路径 (versionCode=604)
+
+- **版本口径**：目标版本推进至 `v0.6.4-127-<sha5>-release`，`versionCode` 严格维持 `604`；开发基线 `v0.6.4-126-748d0-release`（对照 `v0.6.4-125-72241-release` 回退 P0，完整保留 P1），旧版 126/125/123 归档原样保留，仅输出内部归档，不创建公开 Release/Tag。
+- **P0 回退**：恢复 `zld-zygisk-core` 125 稳定符号解析与加载链路——`symlookup.rs` 恢复 `dlvsym`/`dlsym` 兜底（消除 `MissingSymbol("stat")`/`MissingSymbol("__sF")` 回归）、`load.rs` 恢复缺失 `DT_NEEDED` 依赖拉入、`dlfcn.rs` 恢复 `Private` 失败安全回退 `System`、`linker.rs` 普通加载路径恢复私有 ELF 失败回退标准 linker（同时保留 P1 `remote_dlopen_with_preinit()` / `PreInitBootCfg` 与 native ZN pre-init 注入能力）；`engine.rs` 恢复 125 `on_zygote` 稳定链路，`types_tls.rs` 与 `elf_loader/tests/part_a.rs` 恢复 `DT_NEEDED` / `RTLD_NOLOAD` 常量与断言。
+- **P1 保留**：`/dev/.zloader`（0710、1000:0）与 `/dev/.zloader/lsposed`（0750、1000:0）受控路径、`zl_secure_lspdir()`、`post-fs-data.sh` 清理 `/dev/zloader-lsposed`、`FLAG_CACHE_READY` 掉权后缓存、native ZN `remote_memfd_payload()` + `ZLB_BOOT_CFG` 预初始化 + `close` 限时收尾全部保留；`docs/BUILTIN_CONTRACT.md` 2 处历史命令行示例同步为 `/dev/.zloader/lsposed`。
+- **门禁与验证**：版本占位、运行时版本串、WebUI/mock 与 xbuild 门禁同步 `v0.6.4-127`；xbuild 新增 127 门禁校验 P0 回退与 P1 保留；`cargo check`、全量单测、`tools/run_host_tests.sh`、`tools/test_customize_preserve.sh`、`sh -n`、`node --check`、`xbuild pack` / `audit` 与 Headless Chromium 390×844 验证结果见 Build Receipt。
+
+## v0.6.4-126 私有 ELF 严格化与受控路径收紧 (versionCode=604)
+
+- **版本口径**：目标版本推进至 `v0.6.4-126-<sha5>-release`，`versionCode` 严格维持 `604`；开发基线 `v0.6.4-125-72241-release`，旧版产物原样保留，仅输出内部归档，不创建公开 Release/Tag。
+- **P0 私有 ELF 严格化**：桥接库与 Zygisk/LSPosed 主载荷默认只走私有 ELF 映射，移除私有装载失败后的系统 `dlopen`/`android_dlopen_ext` 静默回退、移除 `DT_NEEDED` 的 `libc::dlopen` 拉入，以及 `versioned_dlsym` 的 `RTLD_NOLOAD`/`dlclose` 触碰；目标为 `zygote64` 的 `[anon:linker_alloc]` 脏页清零与 `linker64 solist` 零新增。
+- **P1 路径收紧**：`/dev` 载荷目录迁移至 `/dev/.zloader/lsposed`（父目录 0710、载荷目录 0750、owner 1000:root），普通 App（untrusted_app）无法 stat/ls 目录及 `scope.sock`；`zygote64`/system_server/vectord/lspd 作用域同步与 IPC 保持兼容；`scope.sock` 权限保持 0660 与 SO_PEERCRED 校验；native exec 的 ZN 模块改由目标进程 memfd + pre-init boot_cfg 注入，不依赖目标访问载荷目录。
+- **门禁与验证**：版本占位、运行时版本串、WebUI/mock 与 xbuild 断言同步 `v0.6.4-126`；`cargo check`、全量单测、`tools/run_host_tests.sh`、`tools/test_customize_preserve.sh`、`sh -n`、`node --check`、`xbuild pack` / `audit` 与 Headless Chromium 390×844 验证结果见 Build Receipt。
+
+## v0.6.4-125 WebUI 体验修复与卸载接管引导 (versionCode=604)
+
+- **版本口径**：目标版本推进至 `v0.6.4-125-<sha5>-release`，`versionCode` 严格维持 `604`；开发基线 `v0.6.4-123-ad06d-release`，旧版产物原样保留，仅输出内部归档。
+- **WebUI 三项交互修复**：作用域页「全局卸载 (U)」徽章动态读取当前三态（关闭 / 默认 / 白名单），仅白名单模式强调 `umount_scope.list` 生效；概览页「全局卸载 (U)」卡片可点击（含轻箭头）跳转工具页并平滑滚动/高亮 `#umountConfigCard`；兼容层诊断事件行改上下布局，徽章 `white-space:nowrap` 单行、详情完整换行不截断。
+- **卸载全权接管引导（只读）**：`#umountConfigCard` 顶部新增四语言接管建议，明确提示关闭 KSU / SukiSU / FinaSU 管理器的默认卸载与隐藏挂载记录开关，由 ZLoader 统一接管；仅消费既有 `envProbe` / `ksuProtocol` 只读信息，在 ZLoader 全局卸载启用时显示温和冲突提醒，不修改管理器配置或数据库、不新增后台轮询。
+- **门禁与验证**：版本占位符、运行时版本串与 xbuild 版本门禁同步为 `v0.6.4-125`，WebUI 新增接管引导与只读边界门禁；`cargo check`、全量单测、`tools/run_host_tests.sh`、`tools/test_customize_preserve.sh`、`sh -n`、`node --check`、`xbuild pack` / `audit` 及 Headless Chromium 390×844 验证结果见 Build Receipt。
+
+## v0.6.4-123 实机排查收口：P0 boot_guard/service 健壮性、P1 debugfs/tracefs 私有化与排除名单净化、P2 WebUI 体验优化 (versionCode=604)
+
+- **版本口径**：版本推进至 `v0.6.4-123-<sha5>-release`，`versionCode` 严格维持 `604`（不升 605）；旧版 122 及更早产物保持原样。
+- **P0 boot_guard 误杀根治**：`post-fs-data.sh` 180s 看门狗在 `sys.boot_completed=1` 成功分支原子清零 `boot_guard.cnt`（`boot_guard.cnt.tmp` + `mv -f`）、清理 `boot_guard.tripped` 并记录 `watchdog: boot completed, boot_guard cleared, stood down`；`service.sh` 的 `probe_runtime_env` 先写 `env_probe.json.tmp`，仅非空且含 `"kernel"` 才原子覆盖，`probe_runtime_env` 与 `--stage --mirror-only` 的非零返回均显式容错，保证 `--supervise` 必然拉起。
+- **P1-A Scene 后挂 debugfs/tracefs 时序竞争**：`RequireUmount` 处理入口联动 `isolate_debugfs_on_event("require_umount")`；`isolate_nonstd_debugfs_propagation()` 在 init mount namespace 无非标 `/dev/*` shared debugfs/tracefs 时零 fork、零日志快速返回；目标 ns 清理对匹配的非标 debugfs 与 `/dev/*` tracefs 先 `MS_PRIVATE` 再 `MNT_DETACH`（持久 worker 与 fork 子进程路径同步），真实命中写入 `recent_events` 与 `debugfsHits`。
+- **P1-B 排除名单净化与模式保护**：`umount_scope.list` 与 `umount_exclude.list` 彻底解耦，切换卸载模式、保存/同步作用域与配置导入不再批量镜像写入排除名单；读取白名单不再回退排除名单；新增 `zloader --clear-umount-exclude` / `--webui-json clear-umount-exclude` 清空 `umount_exclude.list`、归零 `umount_exclude_scope` 并通过 `signal_soft_reload()` 触发 `SIGUSR1` 热重载。
+- **P2 WebUI 三项体验优化**：工具页实时事件流收敛为紧凑入口卡 `#eventStreamEntryCard`（总数徽标 + 最新 1 条单行预览 + 查看全部）并新增复用 `.zv-editor` 的全屏 `#eventStreamPage`（返回/刷新/五类筛选胶囊/50 条倒序列表）；作用域编辑器应用行拆为 `.zv-scope-meta` 双列（`.zv-scope-pkg` 弹性 ellipsis + `.zv-scope-uid` 固定胶囊）；工具页新增 `#umountConfigCard` 合并全局卸载模式与后端策略、排除/白名单计数及「清空排除名单」按钮；概览页移除底部重复模式切换卡仅保留只读摘要；四语言词典同步补齐。
+- **门禁与验证**：`cargo check --workspace --offline -j1` 0 error / 0 warning；`PROPTEST_CASES=512 cargo test --release --workspace --offline -j1`、host tests、customize、`xbuild pack --variant release`、`xbuild audit` 全绿；WebUI 单文件非空行保持 `<2200`、零 `<select>`、零内联事件、零外链，源码与成品逐字节一致；完整测试统计与 RMX5060 真机验收清单见 Build Receipt。
+
+## v0.6.4-122 全量功能增强与 WebUI 交互深化 (versionCode=604)
+
+- **版本口径**：版本推进至 `v0.6.4-122-<sha5>-release`，`versionCode` 严格维持 `604`（不升 605）；旧版 121 及更早产物保持原样。
+- **实时事件环与统一统计**：`RuntimeState` 新增容量 50 的 `VecDeque<RuntimeEvent>`，在真实注入/隔离/debugfs 清理/熔断事件点追加并落盘 `recent_events.jsonl`（临时文件 + rename，跨 CLI/WebUI 进程可读）；`--webui-json` 透出 `recentEvents`、`isolatedSkipCount`、`envProbe`、`debugfsHits`，`counts.modules` 统一对齐 `modules_loaded`，消除概览与健康卡模块口径差异。
+- **Scope Dry-Run 与 CLI 控制**：新增 `zloader --dry-run <uid> <pkg>`（复用线上注入/隔离/卸载判定，输出注入/跳过/卸载/隔离/命中模块/原因 JSON）以及 `--clean-debugfs-now`、`--module-toggle <id> <0|1>`、`--clear-circuit`、`--export-config [path]`、`--import-config <path>` 与对应 `--webui-json` action。
+- **配置备份与恢复**：将 `allow.list`、模块作用域、`umount_scope.list` 与功能 flags 导出为单文件 JSON（schema=1）；导入前置校验 schema/模块 id/条目/flag 值后原子落盘，重写 `enabled_modules.list` 触发 inotify 热重载，非法备份不改动线上配置。
+- **WebUI 六项增强**：概览引擎卡合并为单行 `● 运行中 · epoll 零空转`、已加载模块统一读取 `modulesLoaded`、熔断顶部告警与一键复位；设置页健康体检中心可展开（内核/Root/兼容层、`0 条 (纯净)` SELinux、隔离拦截计数、debugfs 命中与立即清理）及配置导出/导入；工具页 Scope Dry-Run 亮灯结果与实时事件流筛选（全部/注入/隔离/清理/熔断）；作用域页模块卡新增单模块热启停开关。四语言词典同步补齐。
+- **控件级 CSS 精修**：Fluent 空心描边胶囊开关（44×22、空心圆点、`aria-checked` 右移 21px）、MIUIX 分组列表分割线与紧凑内边距、Fluent 圆角/描边与 Material/MIUIX 分组行结构；WebUI 仍为单文件内联、零 `<select>`、零内联事件、零外链，源码与成品同步，非空行门禁调整为 `<2200`。
+- **验证**：`cargo check --workspace` 0 warning；新增 Dry-Run/配置备份/事件环/CLI dispatch 单测；`cargo test --release`、host tests、customize、`xbuild pack/audit` 与 Playwright 四主题/交互实测结果见 Build Receipt。
+
+## v0.6.4-121 WebUI 结构级精修与四项实机缺陷返修 (versionCode=604)
+
+- **版本口径**：按用户明确要求，版本推进至 `v0.6.4-121-<sha5>-release`，`versionCode` 维持 `604`（不升 605）；旧版 120/119/118/117/114 产物保持原样。
+- **BUG-1 四主题结构级区分**：Fluent（1px 细描边、8px 卡片、无投影、通栏贴底底栏 + 激活短蓝条 + 6px 控件）、Glasmio（渐变画布、悬浮 26px 毛玻璃胶囊底栏、18px 玻璃卡片）、Material（M3 tonal 无硬边框、24px 大圆角、通栏底栏 + 图标胶囊高亮）、MIUIX（紧凑 16px 卡片、极简通栏底栏、纯黑 OLED 暗色），不再仅靠变量区分。
+- **BUG-2 Glasmio 下拉穿模**：下拉展开时父卡片切换 `dropdown-host-open` 抬升 `z-index:80` 并 `overflow:visible`；菜单使用高不透明度磨砂底（浅色 `0.94` / 深色 `0.95`）、`z-index:999`、清晰边框与深投影；关闭/选中/点击外部同步清理父卡片层叠状态。
+- **BUG-3 风格描述截断**：`.card-desc/.setting-desc/.ui-style-desc` 解除 `nowrap + ellipsis`，改为自然换行（`white-space:normal; line-height:1.48`），并精简四语言 `st_ui_style_desc` 文案。
+- **BUG-4 健康自检模块口径**：新增 `formatHealthModules(loaded, skipped)` 与 `renderHealthSummary`，统一输出 `已加载 / 总计`（`total = loaded + skipped`），有跳过项时附带 `(跳过数)`，杜绝分子大于分母。
+- **边界与门禁**：仅修改单文件 WebUI（源码与成品同步）、版本元数据与对应 WebUI 门禁，底层 Rust/eBPF/Shell 逻辑零改动；`xbuild` 版本与精修门禁更新为 `v0.6.4-121` / `versionCode=604`，继续保持单文件零外链、非空行 <1500、无原生 `<select>` 与内联事件。
+
+## v0.6.4-120 全量演进、四主题 WebUI 与跨内核兼容封板 (versionCode=604)
+
+- **事件循环与热路径**：移除 debugfs 15s 周期 sleep，改为 zygote 启动 / RequireInject / RequireInjectTp / NativeExec / 软重载事件驱动巡检；继续使用单 Tokio epoll 事件循环 + inotify 父目录原子 rename 监听（config/allow/scope），空闲待机零周期唤醒；内核事件 fd 与 scope.sock 控制通道同循环响应。
+- **进程隔离与隐藏**：新增 `zloader_should_inject` / `is_isolated_or_app_zygote` 零接触前置过滤（isolated/app_zygote UID 90000..99999 与 uid<10000 在 mmap/memfd/ptrace 之前拒绝），保留 system_server 与既有 shell/管理器兼容；确认 memfd 空名、映射后 close、VMA 名称不含 zloader/zygisk/inject。
+- **跨内核兼容矩阵**：`env_detect.sh` 新增 `probe_runtime_env`（kernel/root_mode/compat_tier/support_32 JSON）与 `audit_sepolicy_clean`；`compat.rs` 新增 `kernel_compat_tier`（gki-5.x/gki-6.x/fallback）与兼容降级事件，自审计新增 `sepolicy_rules=0 (PASS)` 摘要，WebUI 新增 `sepolicyActiveRules` 数据源。
+- **WebUI 四主题**：Fluent（默认浅色）/ Glasmio / Material / MIUIX CSS 变量与背景引擎、自定义下拉（无原生 select、无内联事件、localStorage `zl.ui` 持久化）、运行健康自检卡（状态徽标 + 后端/模块/策略摘要）与四语言词典齐备；单文件行数保持 <1500 非空行。
+- **封板对齐**：版本推进至 `v0.6.4-120-<sha5>-release`、`versionCode=604`，`xbuild` 新增四条演进线门禁，并继续执行协议/红线/双清单门禁。
+
 ## v0.6.3-119 debugfs 传播组隔离、MITNC 协议切换与正式版封板 (versionCode=603)
 
 - **debugfs 传播组自动隔离（119）**：守护启动时及运行期每 15 秒巡检 init 与 zygote/zygote64 等 zygote mount namespace；仅针对仍带 `shared:<N>` 且位于 `/dev/**` 的非标 debugfs 挂载点，在独立子进程中 `setns` 后执行 `mount(NULL, target, NULL, MS_PRIVATE, NULL)`，不卸载 init 侧挂载；目标已私有化时选择器为空，热路径无触发不产生日志。

@@ -876,7 +876,7 @@ fn merge_discovered_enabled_ids(enabled: &str, discovered: &[String]) -> (String
 fn enabled_modules_text() -> String {
     let runtime = format!("{}/enabled_modules.list", vardir());
     fs::read_to_string(&runtime)
-        .or_else(|_| fs::read_to_string("/dev/zloader-lsposed/enabled_modules.list"))
+        .or_else(|_| fs::read_to_string("/dev/.zloader/lsposed/enabled_modules.list"))
         .unwrap_or_default()
 }
 

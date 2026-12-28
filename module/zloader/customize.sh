@@ -549,6 +549,12 @@ if [ ! -f "$VAR_DIR/anon_thirdparty.flag" ]; then
     chmod 0644 "$VAR_DIR/anon_thirdparty.flag" 2>/dev/null
     _zl_migrated=$((_zl_migrated + 1))
 fi
+# v0.6.4-123 内部迭代：排除名单默认初始化为空文件，不含任何调试残留包名/UID；
+# 已有用户名单原样保留（不覆盖、不计数为迁移）。
+if [ ! -f "$VAR_DIR/umount_exclude.list" ]; then
+    : > "$VAR_DIR/umount_exclude.list" 2>/dev/null
+    chmod 0644 "$VAR_DIR/umount_exclude.list" 2>/dev/null
+fi
 
 # 独立作用域：逐文件迁移，目标已存在时绝不覆盖。
 if [ -d "$OLD_CONFIG/scopes" ]; then

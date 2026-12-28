@@ -60,10 +60,13 @@ pub fn handle_proc_tp(pid: i32, uid: u32, config: &BridgeConfig, stop_ms: u32) -
                 let hits = report.nonstd_debugfs_hits;
                 if hits > 0 {
                     crate::monitor::note_nonstd_debugfs_umount_hits(hits);
+                    crate::monitor::push_runtime_event(
+                        "debugfs", pid, uid, "", &format!("hits={hits} path=nested_isolated"),
+                    );
                     crate::monitor::publish_runtime_state_for_umount();
                 }
                 tlog(format!(
-                    "[{pid}] nonstd debugfs cleanup (nested/child_zygote/isolated): uid={uid} outcome={:?} hits={hits}",
+                    "[{pid}] nonstd debugfs cleanup (nested/child_zygote/isolated): uid={uid} outcome={:?} hits={hits} nonstd_debugfs_hits={hits}",
                     report.outcome
                 ));
             }
@@ -77,6 +80,14 @@ pub fn handle_proc_tp(pid: i32, uid: u32, config: &BridgeConfig, stop_ms: u32) -
         if let Err(err) = kill(Pid::from_raw(pid), Signal::SIGCONT) {
             tlog(format!("[{pid}] skip nested/child_zygote/isolated: SIGCONT failed: {err}"));
         }
+        let iso_detail = if child_zygote {
+            "child_zygote"
+        } else if nested {
+            "nested_zygote"
+        } else {
+            "isolated_uid"
+        };
+        crate::monitor::push_runtime_event("isolated", pid, uid, "", iso_detail);
         if child_zygote {
             tlog(format!(
                 "[{pid}] skip child_zygote: empty Groups comm={:?} parent={parent:?} parent_comm={:?} uid={uid}",
@@ -130,6 +141,7 @@ pub fn handle_proc_tp(pid: i32, uid: u32, config: &BridgeConfig, stop_ms: u32) -
     } else {
         crate::quarantine::note_process_start(uid, &mod_ids);
     }
+    crate::monitor::push_runtime_event("inject", pid, uid, &pkg, "require_inject_tp");
 
     let pkg_c = CString::new(pkg.as_str()).map_err(|_| anyhow!("包名含 NUL"))?;
     let data_c = CString::new(datadir.as_str()).map_err(|_| anyhow!("数据目录含 NUL"))?;
@@ -301,7 +313,7 @@ pub fn handle_proc_tp(pid: i32, uid: u32, config: &BridgeConfig, stop_ms: u32) -
             let unload = wrapper.call_timeout(after, args!(), None, TP_SPECIALIZE_TIMEOUT)?;
             if unload as i32 == 1
                 && !is_server
-                && !std::path::Path::new("/dev/zloader-lsposed/no_self_unload.flag").exists()
+                && !std::path::Path::new("/dev/.zloader/lsposed/no_self_unload.flag").exists()
             {
                 let handle = wrapper.dyn_handle as u64;
                 if handle != 0 {
@@ -410,12 +422,17 @@ fn native_proc_has_dynamic_libc(pid: i32) -> bool {
 
 /// v0.3.2 原生进程注入：eBPF `sched_process_exec` 已经把目标 SIGSTOP，
 /// 这里只做 attach + remote_dlopen 主 bridge。ZN 模块加载由 bridge 的
-/// `on_dlopen` 自己读 `/dev/zloader-lsposed/zn_modules.list` 完成。
+/// `on_dlopen` 自己读 `/dev/.zloader/lsposed/zn_modules.list` 完成。
 ///
 /// 失败路径必须 SIGCONT；成功路径由 `Tracee::drop` detach 后自动恢复。
 /// 不触碰 CRASH_COUNT / boot_guard —— 原生目标退出不是 Zygote 崩溃。
 #[cfg(target_arch = "aarch64")]
-pub fn handle_native_exec(pid: i32, library: &str, library32: &str) -> Result<()> {
+pub fn handle_native_exec(
+    pid: i32,
+    library: &str,
+    library32: &str,
+    entries: &[common::zn_manifest::RuntimeZnEntry],
+) -> Result<()> {
     // 任何分支（含预检跳过、attach 失败、panic）都由 Drop 放行。
     let _guard = ResumeGuard::new(pid);
 
@@ -440,16 +457,59 @@ pub fn handle_native_exec(pid: i32, library: &str, library32: &str) -> Result<()
             lib,
             if tracee.arch == Arch::A32 { "A32" } else { "A64" }
         ));
-        remote_dlopen(&mut wrapper, lib)?;
+        // v0.6.4-127 P1：载荷目录已收紧为受控隐藏路径（普通 App 无权限）。
+        // 对非 root/非 system 的 native 目标（如 keystore2），不能假设目标能按路径
+        // 读取 /dev/.zloader/lsposed/zn_modules/*；先在目标进程内创建每条 ZN 模块的
+        // memfd 并把 library 改写为 /proc/self/fd/<fd>，通过 pre-init boot_cfg 注入。
+        let mut fds: Vec<i32> = Vec::new();
+        let run: Result<()> = (|| {
+            let mut remote_entries: Vec<common::zn_manifest::RuntimeZnEntry> = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let bytes = std::fs::read(&entry.library)
+                    .with_context(|| format!("[{pid}] native exec 读取 ZN 载荷失败: {}", entry.library))?;
+                let fd = remote_memfd_payload(&wrapper, &bytes)
+                    .with_context(|| format!("[{pid}] native exec 创建 ZN memfd 失败: {}", entry.module_id))?;
+                fds.push(fd);
+                let mut e2 = entry.clone();
+                e2.library = format!("/proc/self/fd/{fd}");
+                remote_entries.push(e2);
+            }
+            let text = common::zn_manifest::runtime_text_runtime(&remote_entries);
+            if text.len() > 4095 {
+                bail!("[{pid}] native ZN manifest 长度 {} 超过 4095 字节上限", text.len());
+            }
+            let preinit = PreInitBootCfg {
+                companion_fd: -1,
+                want_lsposed: 0,
+                mods_set: 2,
+                mods_buf: text.into_bytes(),
+            };
+            remote_dlopen_with_preinit(&mut wrapper, lib, Some(preinit))?;
+            Ok(())
+        })();
+        if !fds.is_empty() {
+            if let Ok(libc_base) = wrapper.find_module("libc.so").map(|m| m.1) {
+                if let Ok(close_addr) = wrapper.find_symbol_addr("libc.so", "close") {
+                    for fd in fds {
+                        let _ = wrapper.call_timeout(close_addr, args!(fd as u64), Some(libc_base), Some(std::time::Duration::from_millis(500)));
+                    }
+                }
+            }
+        }
+        run?;
         tlog(format!("[{pid}] native exec: dlopen ok"));
         Ok(())
     })();
     // Drop 负责 detach；失败时也绝不留 stopped。这里不能 mem::forget。
     result
 }
-
 #[cfg(not(target_arch = "aarch64"))]
-pub fn handle_native_exec(_pid: i32, _library: &str, _library32: &str) -> Result<()> {
+pub fn handle_native_exec(
+    _pid: i32,
+    _library: &str,
+    _library32: &str,
+    _entries: &[common::zn_manifest::RuntimeZnEntry],
+) -> Result<()> {
     bail!("handle_native_exec 仅支持 aarch64")
 }
 

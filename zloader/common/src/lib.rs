@@ -10,6 +10,7 @@ pub mod logcfg;
 pub mod stack;
 pub mod circuit;
 pub mod zn_manifest;
+pub mod sock;
 
 #[cfg(feature = "demangle")]
 pub mod signature;

@@ -85,3 +85,58 @@ if [ "$RUNTIME_MODE" != persistent ]; then
 fi
 
 unset _zd_mgr _zd_native _zd_boot_ok _zd_boot_completed _zd_var _zd_caller_var
+
+# ---------------------------------------------------------------------------
+# v0.6.4-121：运行时内核 KMI 与 Root 形态探测（跨内核兼容矩阵）。
+# 作为函数供 service.sh / 独立测试调用；直接执行本文件时输出 JSON。
+# ---------------------------------------------------------------------------
+probe_runtime_env() {
+    _zl_kver="$(uname -r 2>/dev/null)"
+    _zl_maj="$(printf '%s' "$_zl_kver" | cut -d. -f1)"
+    _zl_min="$(printf '%s' "$_zl_kver" | cut -d. -f2)"
+    [ -n "$_zl_maj" ] || _zl_maj=0
+    case "$_zl_min" in ''|*[!0-9]*) _zl_min=0 ;; esac
+
+    _zl_root_mode="GKI"
+    if lsmod 2>/dev/null | grep -qiE 'kernelsu|finasu|sukisu'; then
+        _zl_root_mode="LKM"
+    fi
+
+    _zl_tier="fallback"
+    if [ "$_zl_maj" -eq 5 ] && [ "$_zl_min" -ge 10 ]; then
+        _zl_tier="gki-5.x"
+    elif [ "$_zl_maj" -ge 6 ]; then
+        _zl_tier="gki-6.x"
+    fi
+
+    _zl_abi32="$(getprop ro.product.cpu.abilist32 2>/dev/null)"
+    if [ -z "$_zl_abi32" ]; then _zl_s32=0; else _zl_s32=1; fi
+
+    printf '{"kernel":"%s","root_mode":"%s","compat_tier":"%s","support_32":%s}\n' \
+        "$_zl_kver" "$_zl_root_mode" "$_zl_tier" "$_zl_s32"
+    unset _zl_kver _zl_maj _zl_min _zl_root_mode _zl_tier _zl_abi32 _zl_s32
+}
+
+# ---------------------------------------------------------------------------
+# v0.6.4-121：--self-audit / 脚本侧 sepolicy.rule 零策略核验。
+# ---------------------------------------------------------------------------
+audit_sepolicy_clean() {
+    _zl_rule="${MODDIR:-/data/adb/modules/zloader_core}/sepolicy.rule"
+    if [ ! -f "$_zl_rule" ]; then
+        echo "sepolicy_rules=0 (PASS)"
+        return 0
+    fi
+    _zl_active="$(grep -Ev '^[ 	]*(#|$)' "$_zl_rule" 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "$_zl_active" -eq 0 ]; then
+        echo "sepolicy_rules=0 (PASS)"
+        unset _zl_rule _zl_active
+        return 0
+    fi
+    echo "sepolicy_rules=${_zl_active} (FAIL: must be 0)"
+    unset _zl_rule _zl_active
+    return 1
+}
+
+if [ "${0##*/}" = "env_detect.sh" ] || [ "${0##*/}" = "env_probe.sh" ]; then
+    probe_runtime_env
+fi

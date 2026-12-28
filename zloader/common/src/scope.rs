@@ -11,7 +11,7 @@
 //!
 //! v1.0.5 及更早的 `extra_scope_entries()` 把 scoop 里的包名整段并进 eBPF
 //! 白名单，结果汽水音乐（`com.luna.music`）、浏览器、社交类普通 App 的进程里
-//! 都挂上了 `/dev/zloader-lsposed/liblsposed_loader.so`，触发「当前版本不安全，
+//! 都挂上了 `/dev/.zloader/lsposed/liblsposed_loader.so`，触发「当前版本不安全，
 //! 请在正规应用市场下载」风控。
 //!
 //! ## 现在的边界
@@ -219,7 +219,7 @@ pub fn expand_flag_present(path: &str) -> bool {
     Path::new(path).exists()
 }
 
-/// v0.6.3-119：Soter / TEE / Keymint 服务包边界。
+/// v0.6.4-121：Soter / TEE / Keymint 服务包边界。
 ///
 /// 这些服务本身属于 TEE 信任链的代理/宿主，无论用户是否打开普通 App 扩白开关，
 /// 都不得由“自动扩白”把模块注入进去；显式 allow.list / umount_scope 仍可单独管理，
@@ -274,7 +274,7 @@ pub fn keymint_scope(expand: bool, toml_targets: &[String]) -> Vec<String> {
         if t.is_empty() {
             continue;
         }
-        // v0.6.3-119：即使显式展开 scoop，也不自动把 Soter/TEE 服务包拉进
+        // v0.6.4-121：即使显式展开 scoop，也不自动把 Soter/TEE 服务包拉进
         // 注入范围，避免破坏 TEE 信任链；系统侧仍由 uid:1000 覆盖。
         if is_tee_service_package(t) {
             continue;

@@ -220,6 +220,13 @@ fn maybe_umount_for_uid(pid: i32, uid: u32, is_server: bool, tag: &str) {
             let debugfs_hits = report.nonstd_debugfs_hits;
             if debugfs_hits > 0 {
                 crate::monitor::note_nonstd_debugfs_umount_hits(debugfs_hits);
+                crate::monitor::push_runtime_event(
+                    "debugfs",
+                    pid,
+                    uid,
+                    "",
+                    &format!("hits={debugfs_hits} path=bridge32:{tag}"),
+                );
             }
             if checked || ok > 0 || debugfs_hits > 0 {
                 crate::monitor::publish_runtime_state_for_umount();

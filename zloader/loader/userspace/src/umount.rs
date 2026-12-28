@@ -363,14 +363,23 @@ pub fn select_safe_umount_targets(mountinfo: &str) -> Vec<String> {
     selected
 }
 
-/// v0.6.3：动态筛选非标 `/dev/**` debugfs 挂载点（Scene 等 Root 应用会在全局
-/// 命名空间的 `/dev/<random>/<random>` 下挂载 debugfs，泄漏给普通 App 与隔离进程）。
+/// v0.6.3：动态筛选非标 `/dev/**` debugfs / tracefs 挂载点（Scene 等 Root 应用
+/// 会在全局命名空间的 `/dev/<random>/<random>` 下挂载 debugfs/tracefs，泄漏给
+/// 普通 App 与隔离进程）。
 ///
 /// 只接受同时满足 `fstype == "debugfs"` 且 `mount_point` 以 `/dev/` 开头的条目，
-/// 因此天然避开标准 `/sys/kernel/debug`，也不会触碰 `/dev` 本身或 `/dev/block` 等。
+/// 以及 `/dev/*` 下的非标 tracefs；因此天然避开标准 `/sys/kernel/debug` 与
+/// `/sys/kernel/tracing`，也不会触碰 `/dev` 本身或 `/dev/block` 等。
 /// 返回顺序为 mountinfo 逆序（后挂载的子挂载点先卸载，避免嵌套挂载冲突）。
-/// 本函数只做纯解析，真正 `umount2(MNT_DETACH)` 必须在已经进入目标进程私有
-/// mount namespace 的 helper 子进程里执行，严禁在全局命名空间调用。
+/// 本函数只做纯解析，真正 `MS_PRIVATE` + `umount2(MNT_DETACH)` 必须在已经进入
+/// 目标进程私有 mount namespace 的 helper 子进程里执行，严禁在全局命名空间调用。
+fn is_nonstd_dev_debugfs_or_tracefs(fs_type: &str, mount_point: &str) -> bool {
+    (fs_type == "debugfs" || fs_type == "tracefs")
+        && mount_point.starts_with("/dev/")
+        && mount_point != "/dev/"
+        && !mount_point.contains('\0')
+}
+
 pub fn select_nonstd_debugfs_targets(mountinfo: &str) -> Vec<String> {
     let mut targets: Vec<String> = Vec::new();
     for line in mountinfo.lines() {
@@ -378,14 +387,11 @@ pub fn select_nonstd_debugfs_targets(mountinfo: &str) -> Vec<String> {
             continue;
         };
         let fs_type = right.split_whitespace().next().unwrap_or("");
-        if fs_type != "debugfs" {
-            continue;
-        }
         let Some(mp_raw) = left.split_whitespace().nth(4) else {
             continue;
         };
         let mount_point = decode_mountinfo_escapes(mp_raw);
-        if !mount_point.starts_with("/dev/") || mount_point == "/dev/" || mount_point.contains('\0') {
+        if !is_nonstd_dev_debugfs_or_tracefs(fs_type, &mount_point) {
             continue;
         }
         targets.push(mount_point);
@@ -396,7 +402,7 @@ pub fn select_nonstd_debugfs_targets(mountinfo: &str) -> Vec<String> {
     targets
 }
 
-/// v0.6.3-119：解析 mountinfo 行的 shared:<N> 传播组编号（可选字段区）。
+/// v0.6.4-121：解析 mountinfo 行的 shared:<N> 传播组编号（可选字段区）。
 fn mountinfo_shared_id(left: &str) -> Option<u64> {
     left.split_whitespace()
         .skip(6)
@@ -404,7 +410,7 @@ fn mountinfo_shared_id(left: &str) -> Option<u64> {
         .and_then(|value| value.parse::<u64>().ok())
 }
 
-/// v0.6.3-119：筛选携带 `shared:<N>` 传播组的非标 `/dev/**` debugfs 挂载点。
+/// v0.6.4-121：筛选携带 `shared:<N>` 传播组的非标 `/dev/**` debugfs 挂载点。
 ///
 /// 自动 MS_PRIVATE 隔离只处理仍挂在某共享传播组里的目标；已私有化（无
 /// `shared:` 标记）的挂载点天然跳过，保证幂等且不反复调用 mount。
@@ -415,14 +421,14 @@ pub fn select_shared_nonstd_debugfs_targets(mountinfo: &str) -> Vec<String> {
             continue;
         };
         let fs_type = right.split_whitespace().next().unwrap_or("");
-        if fs_type != "debugfs" || mountinfo_shared_id(left).is_none() {
+        if mountinfo_shared_id(left).is_none() {
             continue;
         }
         let Some(mp_raw) = left.split_whitespace().nth(4) else {
             continue;
         };
         let mount_point = decode_mountinfo_escapes(mp_raw);
-        if !mount_point.starts_with("/dev/") || mount_point == "/dev/" || mount_point.contains('\0') {
+        if !is_nonstd_dev_debugfs_or_tracefs(fs_type, &mount_point) {
             continue;
         }
         if !targets.contains(&mount_point) {
@@ -433,7 +439,7 @@ pub fn select_shared_nonstd_debugfs_targets(mountinfo: &str) -> Vec<String> {
     targets
 }
 
-/// v0.6.3-119：检测被夹在系统后段挂载中间的 debugfs 传播组空洞。
+/// v0.6.4-121：检测被夹在系统后段挂载中间的 debugfs 传播组空洞。
 ///
 /// 解析 `/proc/1/mountinfo` 所有 `shared:<N>` 的最大编号；若存在携带
 /// `shared:<N>` 的非标 `/dev/**` debugfs 且 `N < max`，返回 `(N, max)`。
@@ -452,14 +458,11 @@ pub fn detect_nonstd_debugfs_peer_gap(mountinfo: &str) -> Option<(u64, u64)> {
             max_shared = shared;
         }
         let fs_type = right.split_whitespace().next().unwrap_or("");
-        if fs_type != "debugfs" {
-            continue;
-        }
         let Some(mp_raw) = left.split_whitespace().nth(4) else {
             continue;
         };
         let mount_point = decode_mountinfo_escapes(mp_raw);
-        if mount_point.starts_with("/dev/") && mount_point != "/dev/" && !mount_point.contains('\0') {
+        if is_nonstd_dev_debugfs_or_tracefs(fs_type, &mount_point) {
             debugfs_shared.push(shared);
         }
     }
@@ -472,7 +475,7 @@ pub fn detect_nonstd_debugfs_peer_gap(mountinfo: &str) -> Option<(u64, u64)> {
         .map(|id| (id, max_shared))
 }
 
-/// v0.6.3-119：把检测到的 peer group 空洞写入 module_status.state。
+/// v0.6.4-121：把检测到的 peer group 空洞写入 module_status.state。
 /// 返回 `(id, max)` 便于 compat 诊断与 self-audit 共用。
 pub fn report_debugfs_peer_gap(mountinfo: &str) -> Option<(u64, u64)> {
     let gap = detect_nonstd_debugfs_peer_gap(mountinfo)?;
@@ -568,7 +571,7 @@ fn is_zygote_process(pid: i32) -> bool {
     argv0 == b"zygote" || argv0 == b"zygote64" || argv0 == b"zygote_ocomp"
 }
 
-/// v0.6.3-119：守护热路径自动隔离非标 debugfs 传播组。
+/// v0.6.4-121：守护热路径自动隔离非标 debugfs 传播组。
 ///
 /// 1. init (PID 1) mount namespace：对 `/dev/**` 非标 debugfs 且仍带
 ///    `shared:<N>` 的挂载点执行 `mount(NULL, target, NULL, MS_PRIVATE, NULL)`；
@@ -581,19 +584,24 @@ pub fn isolate_nonstd_debugfs_propagation() -> (usize, usize) {
     let mut isolated = 0usize;
     let mut touched = 0usize;
 
-    if let Ok(mi) = std::fs::read_to_string("/proc/1/mountinfo") {
-        let targets = select_shared_nonstd_debugfs_targets(&mi);
-        if !targets.is_empty() {
-            let n = mount_private_in_namespace("/proc/1/ns/mnt", &targets);
-            isolated += n;
-            if n > 0 {
-                touched += 1;
-                crate::loader::tlog(format!(
-                    "[debugfs-private] init ns isolated {n}/{} shared debugfs mount(s)",
-                    targets.len()
-                ));
-            }
-        }
+    // v0.6.4-123：快速检查——仅当 init mount namespace 仍存在带 shared 传播组的
+    // 非标 /dev/* debugfs/tracefs 时才进入 setns/fork 与 /proc 扫描；无目标时
+    // 零 fork、零日志、微秒级返回，满足 RequireUmount 热路径。
+    let Ok(init_mi) = std::fs::read_to_string("/proc/1/mountinfo") else {
+        return (0, 0);
+    };
+    let targets = select_shared_nonstd_debugfs_targets(&init_mi);
+    if targets.is_empty() {
+        return (0, 0);
+    }
+    let n = mount_private_in_namespace("/proc/1/ns/mnt", &targets);
+    isolated += n;
+    if n > 0 {
+        touched += 1;
+        crate::loader::tlog(format!(
+            "[debugfs-private] init ns isolated {n}/{} shared debugfs mount(s)",
+            targets.len()
+        ));
     }
 
     let mut seen_ns: HashSet<String> = HashSet::new();
@@ -1430,10 +1438,20 @@ fn umount_in_current_namespace(baselines: &[MountBaseline]) -> (u32, usize, usiz
         }
         start = index + 1;
     }
-    // 逆序逐个 MNT_DETACH；只影响当前目标私有 mount namespace。
+    // 逆序逐个处理；非标 /dev/* debugfs/tracefs 先在目标私有 ns 内
+    // MS_PRIVATE 切断传播，再 MNT_DETACH，避免反向传播或 EBUSY 残留。
     let mut debugfs_hits = 0usize;
     for mp in &debugfs_targets {
         if let Ok(c_mp) = std::ffi::CString::new(mp.as_str()) {
+            unsafe {
+                libc::mount(
+                    std::ptr::null::<c_char>(),
+                    c_mp.as_ptr(),
+                    std::ptr::null::<c_char>(),
+                    libc::MS_PRIVATE,
+                    std::ptr::null::<libc::c_void>(),
+                );
+            }
             if unsafe { libc::umount2(c_mp.as_ptr(), libc::MNT_DETACH) } == 0 {
                 debugfs_hits += 1;
             }
@@ -1842,7 +1860,7 @@ pub fn umount_nonstd_debugfs_for_process(pid: i32, _uid: u32) -> Result<UmountRe
         ));
     }
     let started = Instant::now();
-    // v0.6.3-119：冷启动快速通道——`/proc/<pid>/mountinfo` 本身就是目标 mount
+    // v0.6.4-121：冷启动快速通道——`/proc/<pid>/mountinfo` 本身就是目标 mount
     // namespace 的视图；没有 /dev/** debugfs 目标时直接返回，避免高频派生进程
     // 每次都 fork + setns + 读管道，减少冷启动耗时与瞬时子进程数量。
     if let Ok(target_mi) = std::fs::read_to_string(format!("/proc/{pid}/mountinfo")) {
@@ -2050,12 +2068,24 @@ fn fork_umount_process_mounts_mode(
             }
             if i > start && cmd_buf[start] == b'/' {
                 let ptr = unsafe { cmd_buf.as_ptr().add(start) as *const c_char };
+                let path = &cmd_buf[start..i];
+                // 安全白名单永久拒绝 /dev，因此 /dev/ 前缀只可能是本次动态
+                // 加入的非标 debugfs/tracefs；先 MS_PRIVATE 隔离再 MNT_DETACH。
+                let nonstd_dev = path.len() >= 5 && &path[..5] == b"/dev/";
+                if nonstd_dev {
+                    unsafe {
+                        libc::mount(
+                            std::ptr::null::<c_char>(),
+                            ptr,
+                            std::ptr::null::<c_char>(),
+                            libc::MS_PRIVATE,
+                            std::ptr::null::<libc::c_void>(),
+                        );
+                    }
+                }
                 if unsafe { libc::umount2(ptr, libc::MNT_DETACH) } == 0 {
                     succeeded += 1;
-                    let path = &cmd_buf[start..i];
-                    // 安全白名单永久拒绝 /dev，因此 /dev/ 前缀只可能是本次
-                    // 动态加入的非标 debugfs 挂载点。
-                    if path.len() >= 5 && &path[..5] == b"/dev/" {
+                    if nonstd_dev {
                         debugfs_hits += 1;
                     }
                 }
@@ -2173,7 +2203,7 @@ mod tests {
         let mut sample = String::new();
         for mp in [
             "/config", "/sys/fs/cgroup", "/dev/memcg", "/dev/cpuset", "/dev/stune",
-            "/dev/zloader-lsposed", "/apex/com.android.art", "/system", "/vendor",
+            "/dev/.zloader/lsposed", "/apex/com.android.art", "/system", "/vendor",
         ] {
             sample.push_str(&line("/", mp, "rw", "ext4", "/dev/block/loop7", "rw"));
         }
@@ -2897,6 +2927,23 @@ mod prefilter_equivalence_tests {
     }
 
     #[test]
+    fn nonstd_dev_tracefs_selected_with_debugfs_but_standard_tracefs_skipped() {
+        let mi = "10 1 0:1 / /dev rw shared:100 - tmpfs tmpfs rw\n\
+21 20 0:3 / /dev/abc/dbg rw shared:150 - debugfs debugfs rw\n\
+22 20 0:4 / /dev/abc/tr rw shared:151 - tracefs tracefs rw\n\
+23 1 0:5 / /sys/kernel/tracing rw shared:160 - tracefs tracefs rw\n\
+24 1 0:6 / /sys/kernel/debug rw shared:161 - debugfs debugfs rw\n";
+        assert_eq!(
+            select_nonstd_debugfs_targets(mi),
+            vec!["/dev/abc/tr".to_string(), "/dev/abc/dbg".to_string()]
+        );
+        assert_eq!(
+            select_shared_nonstd_debugfs_targets(mi),
+            vec!["/dev/abc/tr".to_string(), "/dev/abc/dbg".to_string()]
+        );
+    }
+
+    #[test]
     fn shared_debugfs_targets_filter_only_shared_dev_debugfs() {
         let mi = "10 1 0:1 / /dev rw shared:100 - tmpfs tmpfs rw\n\
 21 20 0:3 / /dev/abc/child rw shared:150 - debugfs debugfs rw\n\
@@ -2949,6 +2996,28 @@ mod prefilter_equivalence_tests {
             decode_fork_exit_status(libc::SIGKILL, 2, [2, 1], 5),
             (UmountOutcome::Done { attempted: 5, succeeded: 0 }, 0)
         );
+    }
+
+    #[test]
+    fn nonstd_dev_underscore_dynamic_mounts_are_selected_and_non_debugfs_rejected() {
+        let mi = "10 1 0:1 / /dev rw - tmpfs tmpfs rw\n\
+21 10 0:3 / /dev/_scene_dbg rw - debugfs debugfs rw\n\
+22 10 0:4 / /dev/_scene_dbg/deep/leaf rw - debugfs debugfs rw\n\
+23 10 0:5 / /dev/_trace_leaf rw - tracefs tracefs rw\n\
+24 10 0:6 / /dev/_not_dbg rw - tmpfs tmpfs rw\n\
+25 10 0:7 / /dev rw - debugfs debugfs rw\n";
+        assert_eq!(
+            select_nonstd_debugfs_targets(mi),
+            vec![
+                "/dev/_trace_leaf".to_string(),
+                "/dev/_scene_dbg/deep/leaf".to_string(),
+                "/dev/_scene_dbg".to_string(),
+            ]
+        );
+        // 挂载点恰为 /dev 本身绝不能被当作非标 debugfs 卸载目标。
+        assert!(!select_nonstd_debugfs_targets("10 1 0:1 / /dev rw - debugfs debugfs rw\n")
+            .iter()
+            .any(|p| p == "/dev"));
     }
 
     #[test]

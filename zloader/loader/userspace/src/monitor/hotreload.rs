@@ -170,6 +170,8 @@ fn inotify_name_relevant(name: &[u8]) -> bool {
         "runtime_state", "scope_detail", "quarantine.state",
         "circuit_open.state", "reload_count", "lsposed_uids.list",
         "zn_modules.list", "seed.log", "hotreload.log",
+        // v0.6.4-123：运行时遥测/事件流写盘不得反向唤醒 inotify 热重载。
+        "recent_events.jsonl", "isolated_skip_count.state", "manual_debugfs_hits.state",
     ];
     if IGNORED_PREFIXES.iter().any(|p| text.starts_with(p)) {
         return false;
@@ -315,4 +317,12 @@ fn handle_soft_reload() {
             crate::loader::tlog(format!("[sigusr1] reload #{n} failed: {err:#}"));
         }
     }
+    // v0.6.4-123 内部迭代：SIGUSR1 排除名单热重载后必须在 inject.log 明确打印一行
+    // 摘要，含当前生效排除条目数（解析后的 UID 数）及重载时间戳/PID。
+    let excl_active = crate::monitor::umount_exclude_scope_count();
+    crate::loader::tlog(format!(
+        "[sigusr1] umount_exclude reload summary: reload=#{n} effective_entries={excl_active} ts={} pid={}",
+        crate::diag::stamp_filename(),
+        std::process::id()
+    ));
 }

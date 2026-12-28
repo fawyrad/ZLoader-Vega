@@ -646,8 +646,8 @@ mod late_inject_safety_tests {
     #[test]
     fn maps_library_detection_matches_loader_basename() {
         let maps = "\
-7f0000000000-7f0000001000 r-xp 00000000 00:00 0 /dev/zloader-lsposed/liblsposed_loader.so
-7f0000001000-7f0000002000 rw-p 00000000 00:00 0 /dev/zloader-lsposed/liblsposed_loader.so
+7f0000000000-7f0000001000 r-xp 00000000 00:00 0 /dev/.zloader/lsposed/liblsposed_loader.so
+7f0000001000-7f0000002000 rw-p 00000000 00:00 0 /dev/.zloader/lsposed/liblsposed_loader.so
 ";
         assert!(maps_has_library(maps, "liblsposed_loader.so"));
         assert!(!maps_has_library(maps, "liblsposed.so"));
@@ -663,32 +663,21 @@ mod late_inject_safety_tests {
 ";
         assert!(maps_path_leaks(clean).is_empty());
         let leaky = "\
-7f0000000000-7f0000001000 r-xp 00000000 00:00 0 /dev/zloader-lsposed/liblsposed_loader.so
+7f0000000000-7f0000001000 r-xp 00000000 00:00 0 /dev/.zloader/lsposed/liblsposed_loader.so
 7f0000001000-7f0000002000 rw-p 00000000 00:00 0 /data/adb/zloader-vector/payload.bin
 ";
         assert_eq!(maps_path_leaks(leaky).len(), 2);
     }
 
     #[test]
-    fn companion_broker_prefers_vardir_and_falls_back() {
-        let dir = std::env::temp_dir().join(format!(
-            "zl_broker_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).expect("temp broker dir");
-        let local = format!("{}/companion_broker.sock", dir.display());
-        std::fs::write(&local, b"").expect("fake broker socket");
-        assert_eq!(companion_broker_path_in(dir.to_str().unwrap()), local);
-        std::fs::remove_file(&local).expect("rm fake broker");
+    fn companion_broker_uses_neutral_path() {
+        // v0.6.4-129 P1：无论 vardir 是什么，broker 都绑定中性短名 /dev/.d/b。
+        let dir = std::env::temp_dir();
         assert_eq!(
             companion_broker_path_in(dir.to_str().unwrap()),
-            "/data/adb/zloader-vector/companion_broker.sock"
+            "/dev/.d/b"
         );
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(companion_broker_path_in(""), "/dev/.d/b");
     }
 
     #[test]

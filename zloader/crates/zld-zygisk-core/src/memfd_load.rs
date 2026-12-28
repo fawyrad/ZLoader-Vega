@@ -1,7 +1,7 @@
 //! v0.2：载荷内存化加载（memfd）。
 //!
 //! 为什么要这个模块：
-//! `/dev/zloader-lsposed/*.so` 是 tmpfs 上的**真实文件**，一旦 dlopen，
+//! `/dev/.zloader/lsposed/*.so` 是 tmpfs 上的**真实文件**，一旦 dlopen，
 //! `/proc/<pid>/maps` 就会原样留下这条路径 —— 检测方 grep 一次就拿到完整特征，
 //! 而且 fork 出的每个 App 都继承同一行。改成 memfd 之后，内核里没有可追溯的
 //! dentry，maps 只显示 `/memfd: (deleted)`，bytecode 扫描和

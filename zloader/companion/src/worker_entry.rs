@@ -302,9 +302,9 @@ fn serve_persistent_worker(path: &str, ctrl_fd: c_int) -> i32 {
 
 pub fn start() {
     #[cfg(feature = "zld-debug")]
-    const START_MSG: &str = "=== zloader companion start (v0.6.3-119 内置 broker + 临时 Root 单守护) ===";
+    const START_MSG: &str = "=== zloader companion start (v0.6.4-129 内置 broker + 临时 Root 单守护) ===";
     #[cfg(not(feature = "zld-debug"))]
-    const START_MSG: &str = "=== zloader companion start (v0.6.3-119 内置 broker + 临时 Root 单守护) ===";
+    const START_MSG: &str = "=== zloader companion start (v0.6.4-129 内置 broker + 临时 Root 单守护) ===";
     log(START_MSG);
     // 记下自己的域：万一 sockcreate 失败，排查 sepolicy 时需要知道 socket 实际落在哪个域
     if let Ok(ctx) = fs::read_to_string("/proc/self/context") {
@@ -364,14 +364,15 @@ pub fn start() {
         let _ = fs::write("/sys/fs/cgroup/cgroup.procs", format!("{}\n", std::process::id()));
     }
 
-    // 默认不再创建 /dev/zloader-lsposed/companion.sock，避免触碰自定义 SELinux 类型；
+    // 默认不再创建具名 companion socket，避免触碰自定义 SELinux 类型；
     // 仅当存在 legacy_sock.flag 时启动旧版具名 socket 兼容回退。
     if !std::path::Path::new(LEGACY_SOCK_FLAG).exists() {
         let _ = fs::remove_file(SOCK_PATH);
-        log("zero-sepolicy mode: companion_broker.sock active, legacy companion.sock disabled");
+        let _ = fs::remove_file(common::sock::LEGACY_COMPANION_LINK);
+        log("zero-sepolicy mode: neutral broker socket active, legacy companion socket disabled");
         return;
     }
-    log("legacy_sock.flag detected: also enabling legacy /dev/zloader-lsposed/companion.sock");
+    log("legacy_sock.flag detected: also enabling neutral legacy companion socket");
     let _ = std::thread::Builder::new()
         .name("io-legacy".into())
         .spawn(move || run_legacy_listener(payload_entry));
@@ -379,9 +380,9 @@ pub fn start() {
 
 /// 旧版具名 socket 兼容循环（只有存在 legacy_sock.flag 时才跑）。
 fn run_legacy_listener(payload_entry: Option<usize>) {
-    // ---- 2. 建旧版具名 socket（仅回退模式）----
-    if let Some(dir) = std::path::Path::new(SOCK_PATH).parent() {
-        let _ = fs::create_dir_all(dir);
+    // ---- 2. 建旧版具名 socket（仅回退模式；v0.6.4-129 改绑中性短名）----
+    if let Err(e) = common::sock::ensure_neutral_dir(common::sock::SOCK_DIR) {
+        log_err(&format!("! neutral socket dir setup failed: {e}"));
     }
     let _ = fs::remove_file(SOCK_PATH);
 

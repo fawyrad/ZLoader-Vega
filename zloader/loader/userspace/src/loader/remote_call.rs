@@ -364,6 +364,91 @@ fn remote_memfd_create(
     Ok(fd as i32)
 }
 
+/// v0.6.4-127 P1：在目标进程内创建 memfd 并写入完整字节，返回目标 fd 号（保持打开）。
+/// 目标进程随后通过 `/proc/self/fd/<fd>` 读取该模块，无需访问受控载荷目录。
+#[cfg(target_arch = "aarch64")]
+fn remote_memfd_payload(wrapper: &TraceeWrapper, bytes: &[u8]) -> Result<i32> {
+    if bytes.is_empty() { bail!("remote-memfd: 空载荷"); }
+    let libc_base = wrapper.find_module("libc.so")?.1;
+    let memfd_addr = wrapper.find_symbol_addr("libc.so", "memfd_create").ok();
+    let syscall_addr = wrapper.find_symbol_addr("libc.so", "syscall").ok();
+    let ftruncate_addr = wrapper.find_symbol_addr("libc.so", "ftruncate")?;
+    let write_addr = wrapper.find_symbol_addr("libc.so", "write")?;
+    let mmap_addr = wrapper.find_symbol_addr("libc.so", "mmap")?;
+    let munmap_addr = wrapper.find_symbol_addr("libc.so", "munmap")?;
+    let is64 = matches!(wrapper.tracee.arch, Arch::A64);
+    let ps = common::conceal::page_size() as usize;
+    if ps == 0 { bail!("remote-memfd: 非法页大小"); }
+    let page_len = bytes.len().checked_add(ps - 1)
+        .ok_or_else(|| anyhow!("remote-memfd: 载荷长度溢出"))? / ps * ps;
+    let fd = remote_memfd_create(wrapper, libc_base, memfd_addr, syscall_addr, is64)?;
+    let result: Result<()> = (|| {
+        let ret = wrapper.call(
+            ftruncate_addr,
+            args!(fd as u64, page_len as u64),
+            Some(libc_base),
+        )?;
+        let r = target_sys_ret(ret, is64);
+        if r != 0 { bail!("remote-memfd: ftruncate 返回 {r}"); }
+        let ret = wrapper.call(
+            mmap_addr,
+            args!(
+                0u64,
+                page_len as u64,
+                (libc::PROT_READ | libc::PROT_WRITE) as u64,
+                (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS) as u64,
+                u64::MAX,
+                0u64
+            ),
+            Some(libc_base),
+        )?;
+        let mapped = if is64 { ret as usize } else { (ret as u32) as usize };
+        if mapped == 0 || (ret as i64) < 0 {
+            bail!("remote-memfd: mmap 失败 ret={ret:#x}");
+        }
+        let write_res = (|| -> Result<()> {
+            let n = process_vm_writev(
+                wrapper.pid(),
+                &[IoSlice::new(bytes)],
+                &[RemoteIoVec { base: mapped, len: bytes.len() }],
+            )?;
+            if n != bytes.len() {
+                bail!("remote-memfd: process_vm_writev {n}/{}", bytes.len());
+            }
+            let mut off = 0usize;
+            while off < bytes.len() {
+                let remain = bytes.len() - off;
+                let ret = wrapper.call(
+                    write_addr,
+                    args!(fd as u64, (mapped + off) as u64, remain as u64),
+                    Some(libc_base),
+                )?;
+                let n = target_sys_ret(ret, is64);
+                if n <= 0 { bail!("remote-memfd: write 返回 {n}（off={off}）"); }
+                let n = n as usize;
+                if n > remain { bail!("remote-memfd: write 超长 {n}>{remain}"); }
+                off += n;
+            }
+            Ok(())
+        })();
+        let _ = wrapper.call(
+            munmap_addr,
+            args!(mapped as u64, page_len as u64),
+            Some(libc_base),
+        );
+        write_res
+    })();
+    match result {
+        Ok(()) => Ok(fd),
+        Err(err) => {
+            if let Ok(close_addr) = wrapper.find_symbol_addr("libc.so", "close") {
+                let _ = wrapper.call(close_addr, args!(fd as u64), Some(libc_base));
+            }
+            Err(err)
+        }
+    }
+}
+
 /// 将逐页权限表合并为连续同权限区间。`pages` 必须按 vaddr 升序；
 /// 文件背书页被跳过留下的空洞会自然拆成前后两段，绝不会跨空洞合并。
 fn coalesce_page_prots(pages: &[(usize, u64)], ps: usize) -> Vec<(usize, usize, u64)> {

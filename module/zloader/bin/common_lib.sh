@@ -4,10 +4,15 @@
 ZL_COMMON_LOADED=1
 MODULES_DIR=${MODULES_DIR:-/data/adb/modules}
 MODULES_COMPAT_DIR=${MODULES_COMPAT_DIR:-}
-
 zl_log() { echo "$*"; [ -n "${LOG:-}" ] && echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null; return 0; }
 log() { zl_log "$@"; }
-
+# v0.6.4-129 P0/P1：/dev 受控目录 0711 + system_file，owner 1000:root；中性 socket 目录 /dev/.d。
+zl_secure_lspdir() {
+    [ -n "${1:-}" ] || return 0
+    [ "$1" = /dev/.zloader/lsposed ] && { mkdir -p /dev/.zloader /dev/.d 2>/dev/null; chmod 0711 /dev/.zloader /dev/.d 2>/dev/null; chown 1000:0 /dev/.zloader /dev/.d 2>/dev/null; chcon u:object_r:system_file:s0 /dev/.zloader /dev/.d 2>/dev/null; rm -f "$1/scope.sock" 2>/dev/null; ln -sf /dev/.d/s "$1/scope.sock" 2>/dev/null; }
+    case "$1" in /dev/.zloader/lsposed) chmod 0711 "$1" 2>/dev/null; chcon u:object_r:system_file:s0 "$1" 2>/dev/null ;; *) chmod 0750 "$1" 2>/dev/null ;; esac
+    case "$1" in /dev/.zloader/lsposed|/debug_ramdisk/zloader-lsposed) chown 1000:0 "$1" 2>/dev/null ;; esac
+}
 boot_plan_engine() {
     _bpe=tracepoint
     if [ -f "$VARDIR/boot_plan.conf" ]; then
@@ -23,7 +28,6 @@ apply_boot_plan_engine() {
         export ZLOADER_FORCE_UPROBE=1
     fi
 }
-
 root_pids() {
     for _rp in $(pgrep -f "$1" 2>/dev/null); do
         [ "$(stat -c %u "/proc/$_rp" 2>/dev/null)" = 0 ] && echo "$_rp"
@@ -67,11 +71,40 @@ alive_pid() {
     return 1
 }
 zloader_pid() {
-    _zlp=$(cat "$VARDIR/zloader.pid" 2>/dev/null)
-    case "$_zlp" in ''|*[!0-9]*) return 1 ;; esac
-    [ -d "/proc/$_zlp" ] || return 1
-    [ "$(stat -c %u "/proc/$_zlp" 2>/dev/null)" = 0 ] || return 1
-    echo "$_zlp"
+    _zlp=$(cat "$VARDIR/zloader.pid" 2>/dev/null); case "$_zlp" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_zlp" -gt 1 ] 2>/dev/null && kill -0 "$_zlp" 2>/dev/null && [ "$(stat -c %u "/proc/$_zlp" 2>/dev/null)" = 0 ] || return 1
+    zloader_pid_ok 0 "$(readlink "/proc/$_zlp/exe" 2>/dev/null)" || return 1; echo "$_zlp"
+}
+# v0.6.4-123 内部迭代：与 `pidof zloader` 一致的主守护 PID；校验 root + exe=*/zloader，多候选取最小 PID。
+zloader_pidof_primary() {
+    _zpp_best=""; _zpp_raw=""
+    command -v pidof >/dev/null 2>&1 && _zpp_raw=$(pidof zloader 2>/dev/null)
+    for _zpp in $_zpp_raw $(zloader_all_pids); do
+        case "$_zpp" in ''|*[!0-9]*) continue ;; esac
+        { [ "$_zpp" -gt 1 ] && kill -0 "$_zpp" 2>/dev/null && [ "$(stat -c %u "/proc/$_zpp" 2>/dev/null)" = 0 ] && zloader_pid_ok 0 "$(readlink "/proc/$_zpp/exe" 2>/dev/null)"; } || continue
+        { [ -z "$_zpp_best" ] || [ "$_zpp" -lt "$_zpp_best" ]; } && _zpp_best=$_zpp
+    done
+    [ -n "$_zpp_best" ] && echo "$_zpp_best" || return 1
+}
+# 原子写入与 `pidof zloader` 一致的主 PID；无存活 zloader 返回 1 且不改写 pidfile。
+sync_zloader_pidfile() {
+    _szp_file="${1:-$VARDIR}/zloader.pid"; _szp_pid=$(zloader_pidof_primary) || return 1
+    [ "$(cat "$_szp_file" 2>/dev/null)" = "$_szp_pid" ] && return 0
+    printf '%s\n' "$_szp_pid" > "$_szp_file.tmp.$$" 2>/dev/null && chmod 0600 "$_szp_file.tmp.$$" 2>/dev/null || :
+    mv -f "$_szp_file.tmp.$$" "$_szp_file" 2>/dev/null || printf '%s\n' "$_szp_pid" > "$_szp_file" 2>/dev/null; return 0
+}
+# 拉守护前清理无效 pidfile；若实际 zloader 存活则按实际主 PID 修复。
+cleanup_stale_zloader_pid() {
+    _czp_file="${1:-$VARDIR}/zloader.pid"; alive_pid "$_czp_file" "zloader" && return 0
+    rm -f "$_czp_file" 2>/dev/null || :; _czp_actual=$(zloader_pidof_primary) || return 0
+    printf '%s\n' "$_czp_actual" > "$_czp_file.tmp.$$" 2>/dev/null && mv -f "$_czp_file.tmp.$$" "$_czp_file" 2>/dev/null || printf '%s\n' "$_czp_actual" > "$_czp_file" 2>/dev/null; return 0
+}
+# 守护 PID 存活确认后第一时间原子清零 boot_guard.cnt 并撤销 trying/tripped。
+clear_boot_guard_after_zloader_alive() {
+    _cbg_dir=${1:-$VARDIR}; _cbg_cur=$(cat "$_cbg_dir/boot_guard.cnt" 2>/dev/null)
+    [ "$_cbg_cur" = "0" ] && [ ! -e "$_cbg_dir/trying" ] && [ ! -e "$_cbg_dir/boot_guard.tripped" ] && return 0
+    printf '0\n' > "$_cbg_dir/boot_guard.cnt.tmp" 2>/dev/null && mv -f "$_cbg_dir/boot_guard.cnt.tmp" "$_cbg_dir/boot_guard.cnt" 2>/dev/null || printf '0\n' > "$_cbg_dir/boot_guard.cnt" 2>/dev/null
+    rm -f "$_cbg_dir/trying" "$_cbg_dir/boot_guard.tripped" 2>/dev/null || :; return 0
 }
 framework_pid_from() {
     for _fp in $(pgrep -f "$1" 2>/dev/null); do
@@ -86,7 +119,6 @@ vector_pids() {
         case "$_vu" in 0|1000) echo "$_vp" ;; esac
     done
 }
-
 find_vector_dir() {
     for _vd in "${MODULES_DIR:-/data/adb/modules}/vector_zd" "${MODULES_COMPAT_DIR:-}/vector_zd" /data/adb/modules/vector_zd "${MODDIR:-}/../vector_zd"; do
         [ -n "$_vd" ] || continue
@@ -220,7 +252,6 @@ sync_primary_identity() {
     chcon u:object_r:system_file:s0 "$LSPDIR/primary_framework.id" 2>/dev/null
     return 0
 }
-
 set_desc() {
     _sd_cur=$(grep -m1 '^description=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2-)
     [ "$_sd_cur" = "$1" ] && return 0
@@ -329,7 +360,6 @@ apply_sepolicy_compat() {
     fi
     if apply_single_rule "$_sp_rule"; then echo "sepolicy compat: patched"; else echo "! sepolicy compat: no ksud/apd/magiskpolicy"; fi
 }
-
 late_conflict_check() {
     _lc_seen=""; _lc_xp=0; _lc_ids=""
     for _lc_root in /data/adb/modules "$MODULES_DIR" "$MODULES_COMPAT_DIR"; do
@@ -356,7 +386,6 @@ late_conflict_check() {
     rm "$VARDIR/conflict.state" 2>/dev/null || :
     return 0
 }
-
 _zl_pkg_uid() {
     grep -m1 "^$1 " /data/system/packages.list 2>/dev/null | tr -s ' ' | cut -d' ' -f2 | tr -d '\r'
 }
@@ -394,7 +423,6 @@ _zl_publish_uids() {
 }
 publish_lsposed_uids() { _zl_publish_uids "$LSPDIR"; }
 generate_standalone_lsposed_uids() { _zl_publish_uids "$1"; }
-
 ensure_zn_modules() {
     mkdir -p "$LSPDIR/zn_modules" 2>/dev/null || return 1
     chmod 0755 "$LSPDIR/zn_modules" 2>/dev/null

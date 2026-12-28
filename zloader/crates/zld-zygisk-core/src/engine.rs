@@ -3,7 +3,7 @@
 //! 与旧 `lsposed-loader/src/lib.rs` 的差异只有一处：所有"外部世界"——
 //! 模块发现、路径、companion 通道、umount 请求、状态上报、封口——都改走
 //! [`RuntimeBackend`](crate::backend::RuntimeBackend)，本文件不再出现任何
-//! `/dev/zloader-lsposed` 字面量，也不再持有全局 companion socket。
+//! `/dev/.zloader/lsposed` 字面量，也不再持有全局 companion socket。
 
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
@@ -494,7 +494,7 @@ impl ApiBridge for ZygiskCompat {
                 if lock.modules[i].desc.is_primary() {
                     continue;
                 }
-                // v0.6.3-119：entry/pre 阶段已回滚释放的模块不得再次 dlclose。
+                // v0.6.4-121：entry/pre 阶段已回滚释放的模块不得再次 dlclose。
                 if lock.modules[i].failed {
                     trace_api(&format!(
                         "mod[{}]: skip dlclose for rolled-back module",
@@ -569,7 +569,7 @@ fn seal_and_cleanup(lock: &mut ZygiskContext) {
     let mut cleared = 0usize;
     for m in lock.modules.iter() {
         m.module.close_cached_dir_fd();
-        // v0.6.3-119：豁免 fd 集合只在本次 specialize 窗口有效，收尾时清空
+        // v0.6.4-121：豁免 fd 集合只在本次 specialize 窗口有效，收尾时清空
         // 登记（fd 本体不关），避免常驻桥接库把旧 fd 号带到后续进程/阶段。
         cleared += m.module.clear_exempted_fds();
     }

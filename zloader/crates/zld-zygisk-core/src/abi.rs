@@ -455,7 +455,7 @@ const _: () = assert!(std::mem::size_of::<RawNativeMethod>() == 3 * std::mem::si
 /// `num` 复制固定 3 指针结构，逐项校验名字/签名/函数指针，全部通过后才调
 /// `JNIEnv->RegisterNatives`。任何一项失败都直接返回，原方法表保持不变。
 ///
-/// v0.6.3-119：校验 env 二级指针、方法名/签名字符串、重复 Hook 登记与
+/// v0.6.4-121：校验 env 二级指针、方法名/签名字符串、重复 Hook 登记与
 /// 宿主 JNIEnv 异常状态；失败只记录结构化事件并清理异常，绝不破坏宿主环境。
 const MAX_JNI_HOOK_RECORDS: usize = 256;
 

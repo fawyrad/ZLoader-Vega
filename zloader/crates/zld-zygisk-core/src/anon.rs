@@ -1,14 +1,14 @@
 //! v1.0.2 可选开关：抹掉第三方 Zygisk 模块 `.so` 的**路径映射痕迹**。
 //!
 //! 背景：模块加载后 `/proc/self/maps` 里会留下
-//! `/dev/zloader-lsposed/modules/<id>.so` 这样的条目，检测类 App 一眼就能看出来。
+//! `/dev/.zloader/lsposed/modules/<id>.so` 这样的条目，检测类 App 一眼就能看出来。
 //! 本模块把这几个文件映射替换成"内容相同、来源匿名"的内存。
 //!
 //! 铁律（踩过坑，别改）：
 //!   * **只在 `!is_server` 时调用** —— system_server 里做这件事历史上直接把系统搞崩；
 //!   * **绝不动 `liblsposed_loader.so` 自身** —— 本模块的代码就在那个映射里执行，
 //!     替换正在执行的 `.text` 必然 SIGSEGV（v1.3.2 的 conceal_self 事故）；
-//!   * **默认关闭**，靠 `/dev/zloader-lsposed/anon_thirdparty.flag` 显式开启，
+//!   * **默认关闭**，靠 `/dev/.zloader/lsposed/anon_thirdparty.flag` 显式开启，
 //!     方便真机二分：怀疑是匿名化引发的问题，删 flag 重启即可排除。
 //!
 //! 流程（顺序不能反）：

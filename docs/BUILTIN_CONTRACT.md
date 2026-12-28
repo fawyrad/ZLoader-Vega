@@ -87,7 +87,7 @@ zloader --stage --vardir <状态目录> --modroot <模块根> [--lspdir <tmpfs �
 | --- | --- | --- |
 | `--vardir` | `/data/adb/zloader-vector` | 运行时状态目录 |
 | `--modroot` | `/data/adb/modules` | 模块扫描根 |
-| `--lspdir` | 自动 | 依次尝试 `/dev/zloader-lsposed`、`/debug_ramdisk/zloader-lsposed` |
+| `--lspdir` | 自动 | 依次尝试 `/dev/.zloader/lsposed`、`/debug_ramdisk/zloader-lsposed` |
 | `--loader` / `--loader32` | 模块目录 | 内置方可显式指向只读载荷目录 |
 | `--packages` | `/data/system/packages.list` | 宿主单测替身 |
 | `--mirror-only` | 关 | 只刷新作用域镜像、uid 列表、匿名标记；不重做目录与载荷 |
@@ -124,7 +124,7 @@ SELinux 打标改为进程内 `lsetxattr("security.selinux", "u:object_r:system_
 
 ```text
 1) <builtin_dir>/zloader --stage --vardir /data/adb/zloader-vector \
-       --lspdir /dev/zloader-lsposed --modroot /data/adb/modules
+       --lspdir /dev/.zloader/lsposed --modroot /data/adb/modules
    解析 STAGE_OK| 前缀；失败则自行决定是否继续（建议直接跳过暂存，保持只读）
 2) ZLOADER_ORIGIN=builtin <builtin_dir>/zloader <bridge>
 ```

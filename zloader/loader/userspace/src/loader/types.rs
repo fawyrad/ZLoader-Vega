@@ -25,7 +25,7 @@ impl FilterFn<'_> {
 
 pub struct BridgeConfig<'a> {
     pub library: String,
-    /// 32 位载荷路径（`/dev/zloader-lsposed/liblsposed_loader32.so`）。
+    /// 32 位载荷路径（`/dev/.zloader/lsposed/liblsposed_loader32.so`）。
     /// 纯 64 位系统上留空，走 32 位分支时会直接放弃。
     pub library32: String,
     pub filter_fn: Option<FilterFn<'a>>,

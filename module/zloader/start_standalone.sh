@@ -58,9 +58,9 @@ hot_apply_sepolicy() {
 }
 
 prepare_standalone_mirror() {
-    MIRROR_DIR=/dev/zloader-lsposed
+    MIRROR_DIR=/dev/.zloader/lsposed
     mkdir -p "$MIRROR_DIR/modules" "$MIRROR_DIR/modules32" 2>/dev/null || MIRROR_DIR=/debug_ramdisk/zloader-lsposed
-    chmod 0755 "$MIRROR_DIR" 2>/dev/null
+    zl_secure_lspdir "$MIRROR_DIR"
     mkdir -p "$MIRROR_DIR/modules" "$MIRROR_DIR/modules32" 2>/dev/null || { MIRROR_DIR="$VARDIR/mirror"; mkdir -p "$MIRROR_DIR/modules" "$MIRROR_DIR/modules32" || return 0; log "WARN: tmpfs mirror unavailable, fallback $MIRROR_DIR"; }
     LSPDIR=$MIRROR_DIR
     for _ld in liblsposed_loader.so liblsposed_loader32.so; do
@@ -98,8 +98,9 @@ prepare_standalone_mirror() {
         cp -f "$_sf" "$SCOPE_DST/$_base" 2>/dev/null && chmod 0644 "$SCOPE_DST/$_base" 2>/dev/null || log "! scope 镜像失败: $_base"
     done
     chcon -R u:object_r:system_file:s0 "$SCOPE_DST" 2>/dev/null
-    chmod 0755 "$MIRROR_DIR" "$MIRROR_DIR/modules" "$MIRROR_DIR/modules32" 2>/dev/null
-    chcon -R u:object_r:system_file:s0 "$MIRROR_DIR" 2>/dev/null
+    zl_secure_lspdir "$MIRROR_DIR"
+    chmod 0755 "$MIRROR_DIR/modules" "$MIRROR_DIR/modules32" 2>/dev/null
+    chcon -R u:object_r:system_file:s0 "$MIRROR_DIR" 2>/dev/null; [ "$MIRROR_DIR" = /dev/.zloader/lsposed ] && chcon u:object_r:system_file:s0 /dev/.zloader /dev/.d 2>/dev/null
     LSPDIR=$MIRROR_DIR
 }
 
@@ -125,8 +126,8 @@ cmd_start() {
     run_standalone_scope_sync
     [ -n "${MIRROR_DIR:-}" ] && generate_standalone_lsposed_uids "$MIRROR_DIR" 2>/dev/null && log "- lsposed_uids.list refreshed after scope sync"
     for _op in $(root_pid_from '[z]l_companion'); do kill -9 "$_op" 2>/dev/null; done
-    rm "$VARDIR/standalone_companion.pid" "$VARDIR/companion.pid" "$VARDIR/companion.out" "$VARDIR/companion.log" "$VARDIR/companion_broker.sock" 2>/dev/null || :
-    rm /dev/zloader-lsposed/companion.sock /debug_ramdisk/zloader-lsposed/companion.sock 2>/dev/null || :
+    rm -f "$VARDIR/standalone_companion.pid" "$VARDIR/companion.pid" "$VARDIR/companion.out" "$VARDIR/companion.log" "$VARDIR/companion_broker.sock" /dev/.d/s /dev/.d/b /dev/.d/c 2>/dev/null || :
+    rm -f /dev/.zloader/lsposed/companion.sock /dev/.zloader/lsposed/scope.sock /dev/.d/s /dev/.d/b /dev/.d/c /debug_ramdisk/zloader-lsposed/companion.sock 2>/dev/null || :
     if detect_primary_framework; then
         _daemon=$(primary_daemon "$PRIMARY_ID"); export VECTOR_VARDIR
         case "$PRIMARY_ID" in vector_zd|zygisk_vector) mkdir -p "$VECTOR_VARDIR" 2>/dev/null; : > "$VECTOR_VARDIR/late_inject" ;; esac
@@ -179,11 +180,11 @@ cmd_status() {
     echo "RUNTIME_MODE: $RUNTIME_MODE"; echo "TRIGGER: $ZLOADER_MODE_TRIGGER"; echo "ENGINE_MODE: $_engine"
     [ -f "$VARDIR/fallback_reason" ] && echo "FALLBACK_REASON: $(cat "$VARDIR/fallback_reason" 2>/dev/null)"
     echo "RECOMMENDED_ENGINE: $(boot_plan_engine)"; echo "PERSISTENT_WORKERS: $(persistent_worker_count)"; echo "SCOPE_COUNT: $(scope_count)"; echo "CRASH_COUNT: $(crash_count)"
-    if [ -f /dev/zloader-lsposed/use_system_linker.flag ] || [ -f "$VARDIR/mirror/use_system_linker.flag" ] || [ -f /debug_ramdisk/zloader-lsposed/use_system_linker.flag ] || [ "${ZLOADER_USE_SYSTEM_LINKER:-}" = 1 ]; then echo "LOADER_MODE: system-linker"; else echo "LOADER_MODE: custom-elf"; fi
+    if [ -f /dev/.zloader/lsposed/use_system_linker.flag ] || [ -f "$VARDIR/mirror/use_system_linker.flag" ] || [ -f /debug_ramdisk/zloader-lsposed/use_system_linker.flag ] || [ "${ZLOADER_USE_SYSTEM_LINKER:-}" = 1 ]; then echo "LOADER_MODE: system-linker"; else echo "LOADER_MODE: custom-elf"; fi
     echo "VARDIR: $VARDIR"; echo "MODULES_DIR: $MODULES_DIR"
     alive_pid "$VARDIR/standalone_zloader.pid" "bin/zloader" && echo "zloader: ALIVE" || echo "zloader: DEAD"
     alive_pid "$VARDIR/standalone_vectord.pid" "vectord" && echo "vectord: ALIVE" || echo "vectord: DEAD"
-    _cnt=0; for _f in "$VARDIR/enabled_modules.list" /dev/zloader-lsposed/enabled_modules.list /debug_ramdisk/zloader-lsposed/enabled_modules.list; do [ -f "$_f" ] && { _cnt=$(wc -l < "$_f" 2>/dev/null || echo 0); break; }; done; echo "LOADED_MODULES: $_cnt"
+    _cnt=0; for _f in "$VARDIR/enabled_modules.list" /dev/.zloader/lsposed/enabled_modules.list /debug_ramdisk/zloader-lsposed/enabled_modules.list; do [ -f "$_f" ] && { _cnt=$(wc -l < "$_f" 2>/dev/null || echo 0); break; }; done; echo "LOADED_MODULES: $_cnt"
 }
 cmd_restart() { cmd_stop; "$SLEEP" 1; cmd_start; }
 
@@ -206,7 +207,7 @@ cmd_doctor() {
     [ -f "$VARDIR/boot_plan.conf" ] && echo "BOOT_PLAN: present (recommended=$(boot_plan_engine))" || echo "BOOT_PLAN: absent (default tracepoint)"
     _zp=""; for _zp in $(zloader_all_pids); do break; done; [ -n "$_zp" ] && echo "ZLOADER: ALIVE pid=$_zp" || echo "ZLOADER: DEAD"
     echo "PERSISTENT_WORKERS: $(persistent_worker_count)"
-    [ -S "$VARDIR/companion_broker.sock" ] && echo "BROKER_SOCKET: present" || echo "BROKER_SOCKET: absent"
+    [ -S /dev/.d/b ] && echo "BROKER_SOCKET: present" || echo "BROKER_SOCKET: absent"
     if [ -f "$VARDIR/runtime_state" ]; then echo "RUNTIME_STATE:"; grep -E '^(version|mode|loader_mode|btf|scope_count|crash_count|batch_map_update)=' "$VARDIR/runtime_state" 2>/dev/null; else echo "RUNTIME_STATE: absent"; fi
 }
 

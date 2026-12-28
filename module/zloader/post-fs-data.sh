@@ -12,7 +12,6 @@ VARDIR=${ZLOADER_VARDIR:-/data/adb/zloader-vector}
 if [ -f "$MODDIR/bin/env_detect.sh" ]; then
     . "$MODDIR/bin/env_detect.sh"
 fi
-
 # v0.4.5：读取安装期预制的 boot_plan.conf。优先级：
 # 用户手动 force_uprobe.flag / use_uprobe.flag > boot_plan RECOMMENDED_ENGINE。
 # 只在用户没有手动开关、且预制方案为 uprobe 时，通过环境变量通知注入器；
@@ -38,10 +37,10 @@ rm "$VARDIR/boot_reloaded" 2>/dev/null || :
 rm -f "$VARDIR/cold_zygote.pid" "$VARDIR/cold_zygote.done" 2>/dev/null || :
 # beta9: 上一轮遗留的初始化完成标记必须先清掉，避免热拉起档位误判
 rm "$VARDIR/boot_stage_ok" 2>/dev/null || :
+rm -rf /dev/zloader-lsposed /dev/.zloader/lsposed/scope.sock /dev/.zloader/lsposed/companion.sock /dev/.d/s /dev/.d/b /dev/.d/c 2>/dev/null || :
 # v0.2.8：late-load 标记/退避只属于上一次运行，开机必须清掉，避免误判本次档位。
 rm "$VARDIR/late_load.flag" "$VARDIR/late_stage_last" "$VARDIR/late_stage_ok" 2>/dev/null || :
 mkdir -p "$VARDIR"
-
 # v0.6.2-r4 P0-1：守护默认配置兜底。只在缺失时补默认值，升级保留存量自定义。
 if [ ! -f "$VARDIR/skip.list" ]; then
     cat > "$VARDIR/skip.list" <<'EOF'
@@ -82,7 +81,6 @@ if [ -f "$POLICY" ]; then
     case "$_mk" in 0|128|256|512) LOG_MAX_KB=$_mk ;; *) LOG_MAX_KB=256 ;; esac
 fi
 LOG_MAX=$((LOG_MAX_KB * 1024))
-
 if [ "$CLEAN_ON_BOOT" = "1" ]; then
     for _lf in "$VARDIR/inject.log" "$VARDIR/seed.log" "$VARDIR/zloader.out"; do
         : > "$_lf" 2>/dev/null
@@ -140,7 +138,6 @@ else
     fi
     # 正常冷启动分支：先记 1，等 service.sh 收到 boot_completed 再清零。
     echo 1 > "$BG_CNT"
-
     # 1.1 兼容旧版 trying 标记：旧包可能在开机中途留下它，同样按单次失败处理。
     if [ -e "$VARDIR/trying" ]; then
         echo "! 上次开机未完成（trying 存在），自动禁用 zloader_core"
@@ -194,7 +191,6 @@ fi
 
 # 3. 修复执行位
 chmod 0755 "$MODDIR/bin/zloader" "$MODDIR/bin/zl_scope_sync" "$MODDIR/bin/on_scope_change.sh" "$MODDIR/bin/reload_zloader.sh" "$MODDIR/bin/export_diag.sh" "$MODDIR/bin/seed_enabled_modules.sh" "$MODDIR/bin/soft_reboot_prep.sh" 2>/dev/null
-
 # 3.5 v0.1-beta6 P2-D：pgrep 只认属主为 root 的进程。
 #     pgrep 匹配的是命令行，普通 App 一条 `exec -a zl_companion sleep 999999` 就能
 #     造出一个"看起来是守护"的进程。清理阶段若把它算进来会误杀；判活阶段若把它
@@ -243,9 +239,9 @@ STAGE_OK=0
 LSPDIR=""
 # tmpfs 基址仍由 shell 先选：stage 只写被显式指定的目录，避免二进制自己猜路径。
 for _base in /dev /debug_ramdisk; do
-    _d="$_base/zloader-lsposed"
+    if [ "$_base" = "/dev" ]; then _d="$_base/.zloader/lsposed"; else _d="$_base/zloader-lsposed"; fi
     mkdir -p "$_d" 2>/dev/null || continue
-    chmod 0755 "$_d" 2>/dev/null
+    zl_secure_lspdir "$_d"
     LSPDIR="$_d"
     break
 done
@@ -257,15 +253,14 @@ if [ -n "$LSPDIR" ] && [ -x "$MODDIR/bin/zloader" ]; then
     echo "stage: ${_stage_out:-<no output>}"
     [ "$STAGE_OK" = "1" ] || echo "! --stage 未成功，回退 shell 暂存路径"
 fi
-
 if [ "$STAGE_OK" != "1" ]; then
 # 5. 部署载荷到 App 可读 tmpfs
 export ZLB_NOLOAD=1
 LSPDIR=""
 for base in /dev /debug_ramdisk; do
-    d="$base/zloader-lsposed"
+    if [ "$base" = "/dev" ]; then d="$base/.zloader/lsposed"; else d="$base/zloader-lsposed"; fi
     rm -rf "$d" 2>/dev/null
-    if mkdir -p "$d" 2>/dev/null && chmod 0755 "$d" 2>/dev/null && cp -f "$MODDIR/lib/liblsposed_loader.so" "$d/" 2>/dev/null; then
+    if mkdir -p "$d" 2>/dev/null && zl_secure_lspdir "$d" && cp -f "$MODDIR/lib/liblsposed_loader.so" "$d/" 2>/dev/null; then
         LSPDIR="$d"
         break
     fi
@@ -284,9 +279,9 @@ if [ -n "$PAYLOAD_SRC" ]; then
 else
     rm "$LSPDIR/primary_framework.id" "$LSPDIR/liblsposed.so" 2>/dev/null || :
 fi
-chmod 0755 "$LSPDIR"
+zl_secure_lspdir "$LSPDIR"
 chmod 0644 "$LSPDIR/liblsposed_loader.so"
-chcon -R u:object_r:system_file:s0 "$LSPDIR" 2>/dev/null
+chcon -R u:object_r:system_file:s0 "$LSPDIR" 2>/dev/null; chcon u:object_r:system_file:s0 /dev/.zloader /dev/.d 2>/dev/null
 echo "payload ready: $LSPDIR"
 
 # 5.3b v0.3.2：Zygisk Next Native 模块暂存目录。监控进程扫描
@@ -298,7 +293,6 @@ mkdir -p "$ZNDIR" 2>/dev/null
 chmod 0755 "$ZNDIR" 2>/dev/null
 rm "$LSPDIR/zn_modules.list" 2>/dev/null || :
 chcon -R u:object_r:system_file:s0 "$ZNDIR" 2>/dev/null
-
 # 5.4a v0.3.1：首次安装白名单自动播种。必须在 5.6 同步与 zl_scope_sync 之前，
 # 让 FuseHide / HMA-OSS 在第一次开机就进入自动分类；文件已存在（含空文件）不覆盖。
 if [ -x "$MODDIR/bin/seed_enabled_modules.sh" ]; then
@@ -357,11 +351,10 @@ if [ -f /system/lib/libandroid_runtime.so ]; then
         cp -f "$SO32" "$MOD32/$mid.so" 2>/dev/null && chmod 0644 "$MOD32/$mid.so" && N32=$((N32 + 1))
     done
     echo "zygisk 32-bit modules deployed: $N32"
-    chcon -R u:object_r:system_file:s0 "$LSPDIR" 2>/dev/null
+    chcon -R u:object_r:system_file:s0 "$LSPDIR" 2>/dev/null; chcon u:object_r:system_file:s0 /dev/.zloader /dev/.d 2>/dev/null
 else
     echo "32-bit: no /system/lib/libandroid_runtime.so, skipped"
 fi
-
 # 5.5 v1.4.0：通用 Zygisk API v4 多模块宿主 —— 扫描所有已启用模块的 arm64-v8a.so，
 #     集中部署到 $LSPDIR/modules/<module_id>.so（0644）。主框架载荷已跳过。
 MODDIRS="$LSPDIR/modules"
@@ -425,7 +418,6 @@ if [ -x "$MODDIR/bin/zl_scope_sync" ]; then
 else
     echo "scope sync at post-fs-data: bin/zl_scope_sync missing"
 fi
-
 if [ "$STAGE_OK" = "1" ]; then
     # 5.6b / 5.7 / 6 / 6.5 由 stage 重做：作用域镜像、白名单补齐、uid 列表、匿名标记。
     # 作用域是 5.6a 刚落盘的，所以 uid 必须在它之后再刷一遍。
@@ -555,6 +547,12 @@ elif [ -f "$VARDIR/allow.list" ]; then
 fi
 echo "allow.list: $(grep -v '^#' "$VARDIR/allow.list" 2>/dev/null | grep -v '^$' | tr '
 ' ' ')"
+# v0.6.4-123 内部迭代：排除名单默认初始化必须是空文件（无任何调试残留包名/UID）；
+# 已存在则绝不改写，保护用户现有配置。
+if [ ! -f "$VARDIR/umount_exclude.list" ]; then
+    : > "$VARDIR/umount_exclude.list" 2>/dev/null
+    chmod 0644 "$VARDIR/umount_exclude.list" 2>/dev/null
+fi
 
 # 6.5 v1.0.2：分流清单 —— LSPosed 只加载到这些 uid 的进程里
 #     v0.3.0 起 allow.list 的自动同步区只承载 Vector-ZD 数据库作用域；
@@ -634,7 +632,9 @@ if [ "${ZLB_SOFT_PREP:-0}" != "1" ]; then
     touch "$MODDIR/disable"
         touch "$VARDIR/watchdog_fired"
     else
-        echo "watchdog: boot completed, stood down" >> "$LOG"
+        printf '0\n' > "$VARDIR/boot_guard.cnt.tmp" && mv -f "$VARDIR/boot_guard.cnt.tmp" "$VARDIR/boot_guard.cnt"
+        rm -f "$VARDIR/boot_guard.tripped"
+        echo "watchdog: boot completed, boot_guard cleared, stood down" >> "$LOG"
     fi
 ) </dev/null >/dev/null 2>&1 &
 fi
@@ -645,7 +645,7 @@ fi
 for p in $(root_pids '[z]l_companion'); do kill -9 "$p" 2>/dev/null; done
 rm "$VARDIR/companion.pid" "$VARDIR/standalone_companion.pid" 2>/dev/null || :
 rm "$VARDIR/companion.skip" "$VARDIR/companion.out" "$VARDIR/companion.log" 2>/dev/null || :
-rm "$VARDIR/companion_broker.sock" "$LSPDIR/companion.sock" 2>/dev/null || :
+rm -f "$VARDIR/companion_broker.sock" "$LSPDIR/companion.sock" "$LSPDIR/scope.sock" /dev/.zloader/lsposed/scope.sock /dev/.zloader/lsposed/companion.sock /dev/.d/s /dev/.d/b /dev/.d/c 2>/dev/null || :
 
 _builtin_alive=0
 _cur_pids=$(zloader_all_pids)
@@ -661,9 +661,11 @@ if [ "$_builtin_alive" = "1" ]; then
     echo "builtin takeover: skip module daemon launch"
 else
     for p in $(zloader_all_pids); do kill -9 "$p" 2>/dev/null; done
+    cleanup_stale_zloader_pid "$VARDIR"
     ZLOADER_MODDIR="$MODDIR" ZLOADER_VARDIR="$VARDIR" setsid "$MODDIR/bin/zloader" "$LSPDIR/liblsposed_loader.so" </dev/null >>"$VARDIR/zloader.out" 2>&1 &
-    echo "zloader started pid=$!"
-    echo $! > "$VARDIR/zloader.pid"
+    echo "zloader launched launcher=$!"
+    # v0.6.4-123 内部迭代：不把 shell 的 $! 直接写入 zloader.pid，
+    # 由 zloader 自身 + 下方 sync_zloader_pidfile 写入与 pidof zloader 一致的主 PID。
 fi
 
 /system/bin/sleep 3
@@ -674,6 +676,10 @@ if [ -n "$(zloader_all_pids)" ]; then
     else
         rm "$VARDIR/trying" 2>/dev/null || :
     fi
+    sync_zloader_pidfile "$VARDIR" >/dev/null 2>&1 || :
+    # 存活确认后第一时间原子清零 boot_guard.cnt（并撤销 trying/tripped），
+    # 不等待 service.sh 尾部辅助逻辑，避免 late_start 中断误判失败。
+    clear_boot_guard_after_zloader_alive "$VARDIR"
     # beta9: 初始化成功落盘标记，供 env_detect 区分常驻与开机后热拉起
     : > "$VARDIR/boot_stage_ok"
 else

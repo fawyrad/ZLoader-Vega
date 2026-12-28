@@ -126,6 +126,194 @@ pub(crate) fn ensure_state_dir() -> &'static str {
     dir
 }
 
+// v0.6.4-123：实时事件环形缓冲（容量 50，仅真实事件追加，零轮询）。
+// 守护进程内使用内存 VecDeque；同时原子落盘为 recent_events.jsonl，供独立的
+// --webui-json / CLI 进程读取（跨进程无法共享 Rust 静态变量）。
+pub(crate) const MAX_RECENT_EVENTS: usize = 50;
+
+#[derive(Clone, Debug)]
+pub(crate) struct RuntimeEvent {
+    pub ts: u64,
+    pub kind: String,
+    pub pid: i32,
+    pub uid: u32,
+    pub pkg: String,
+    pub detail: String,
+}
+
+static ISOLATED_SKIP_COUNT: AtomicUsize = AtomicUsize::new(0);
+static RECENT_EVENTS: OnceLock<std::sync::Mutex<VecDeque<RuntimeEvent>>> = OnceLock::new();
+
+fn recent_events_ring() -> &'static std::sync::Mutex<VecDeque<RuntimeEvent>> {
+    RECENT_EVENTS.get_or_init(|| std::sync::Mutex::new(VecDeque::with_capacity(MAX_RECENT_EVENTS)))
+}
+
+fn runtime_json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn runtime_event_to_json(e: &RuntimeEvent) -> String {
+    format!(
+        "{{\"ts\":{},\"kind\":\"{}\",\"pid\":{},\"uid\":{},\"pkg\":\"{}\",\"detail\":\"{}\"}}",
+        e.ts,
+        runtime_json_escape(&e.kind),
+        e.pid,
+        e.uid,
+        runtime_json_escape(&e.pkg),
+        runtime_json_escape(&e.detail),
+    )
+}
+
+fn write_event_file_unique(path: &str, body: &str) {
+    use std::io::Write;
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = format!("{path}.tmp.{}", std::process::id());
+    let mut f = match std::fs::File::create(&tmp) {
+        Ok(f) => f,
+        Err(_) => return,
+    };
+    if f.write_all(body.as_bytes()).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    let _ = f.sync_all();
+    drop(f);
+    if std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+fn persist_recent_events(events: &[RuntimeEvent]) {
+    let mut body = String::new();
+    for ev in events {
+        body.push_str(&runtime_event_to_json(ev));
+        body.push('\n');
+    }
+    write_event_file_unique(&format!("{}/recent_events.jsonl", state_dir()), &body);
+}
+
+/// 追加一条真实运行时事件；kind 仅接受 inject|isolated|debugfs|circuit。
+pub(crate) fn push_runtime_event(kind: &str, pid: i32, uid: u32, pkg: &str, detail: &str) {
+    let kind = match kind {
+        "inject" | "isolated" | "debugfs" | "circuit" => kind,
+        _ => return,
+    };
+    if kind == "isolated" {
+        let n = ISOLATED_SKIP_COUNT.fetch_add(1, Ordering::Relaxed).saturating_add(1);
+        write_event_file_unique(
+            &format!("{}/isolated_skip_count.state", state_dir()),
+            &format!("{n}\n"),
+        );
+    }
+    let ev = RuntimeEvent {
+        ts: unix_epoch(),
+        kind: kind.to_string(),
+        pid,
+        uid,
+        pkg: pkg.to_string(),
+        detail: detail.to_string(),
+    };
+    let snapshot = {
+        let ring = recent_events_ring();
+        let mut q = ring.lock().unwrap_or_else(|e| e.into_inner());
+        if q.len() >= MAX_RECENT_EVENTS {
+            q.pop_front();
+        }
+        q.push_back(ev);
+        q.iter().cloned().collect::<Vec<_>>()
+    };
+    persist_recent_events(&snapshot);
+}
+
+pub(crate) fn isolated_skip_count() -> usize {
+    ISOLATED_SKIP_COUNT.load(Ordering::Relaxed)
+}
+
+/// 独立 CLI 进程写入事件文件：读取旧行，保留最近 50 条，再以临时文件 + rename 落盘。
+pub(crate) fn record_runtime_event_to(
+    vd: &str, kind: &str, pid: i32, uid: u32, pkg: &str, detail: &str,
+) {
+    let kind = match kind {
+        "inject" | "isolated" | "debugfs" | "circuit" => kind,
+        _ => return,
+    };
+    let ev = RuntimeEvent {
+        ts: unix_epoch(),
+        kind: kind.to_string(),
+        pid,
+        uid,
+        pkg: pkg.to_string(),
+        detail: detail.to_string(),
+    };
+    let path = format!("{vd}/recent_events.jsonl");
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('{') && l.ends_with('}'))
+        .map(String::from)
+        .collect();
+    lines.push(runtime_event_to_json(&ev));
+    let max = MAX_RECENT_EVENTS;
+    if lines.len() > max {
+        let drain = lines.len() - max;
+        lines.drain(0..drain);
+    }
+    let body = format!("{}\n", lines.join("\n"));
+    write_event_file_unique(&path, &body);
+}
+
+/// 读取最近事件数组（--webui-json 跨进程读取）。
+pub(crate) fn recent_events_json(vd: &str) -> String {
+    let path = format!("{vd}/recent_events.jsonl");
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('{') && l.ends_with('}'))
+        .map(String::from)
+        .collect();
+    let max = MAX_RECENT_EVENTS;
+    if lines.len() > max {
+        let drain = lines.len() - max;
+        lines.drain(0..drain);
+    }
+    format!("[{}]", lines.join(","))
+}
+
+/// 探测到隔离进程被零接触跳过时调用：计数并追加 isolated 事件。
+pub(crate) fn note_isolated_skip_event(pid: i32, uid: u32, pkg: &str, detail: &str) {
+    push_runtime_event("isolated", pid, uid, pkg, detail);
+}
+
+/// 轻量读取 `/proc/<pid>/status` 的 real uid，仅用于事件展示（读取失败返回 0）。
+pub(crate) fn proc_uid_for_event(pid: i32) -> u32 {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .and_then(|t| {
+            t.lines().find_map(|l| {
+                l.strip_prefix("Uid:")
+                    .and_then(|s| s.split_whitespace().next())
+                    .and_then(|v| v.parse::<u32>().ok())
+            })
+        })
+        .unwrap_or(0)
+}
+
 /// P0-1：记录启动期 KSU 协议探测结果与诊断行，落独立状态文件并进入 runtime_state。
 pub(crate) fn record_ksu_protocol(label: &str, diag: &str) {
     let label = label.trim();
@@ -279,7 +467,7 @@ pub(crate) fn collect_shared_policy(vardir: &str) -> common::memfd::SharedPolicy
     let mut active: Vec<String> = read_list_entries(&root.join("allow.list"));
     for p in [
         "/data/adb/zloader/allow.list",
-        "/dev/zloader-lsposed/lsposed_uids.list",
+        "/dev/.zloader/lsposed/lsposed_uids.list",
     ] {
         if !root.join("allow.list").exists() && std::path::Path::new(p).exists() {
             active.extend(read_list_entries(std::path::Path::new(p)));
@@ -472,10 +660,10 @@ fn init_lifecycle() {
         | LIFECYCLE_LATE_LOAD | LIFECYCLE_RELOADING | LIFECYCLE_CIRCUIT_OPEN) {
         explicit
     } else if std::env::var("ZLB_LATE_LOAD").ok().as_deref() == Some("1")
-        || std::path::Path::new("/dev/zloader-lsposed/late_load.flag").exists()
+        || std::path::Path::new("/dev/.zloader/lsposed/late_load.flag").exists()
         || std::path::Path::new("/debug_ramdisk/zloader-lsposed/late_load.flag").exists() {
         LIFECYCLE_LATE_LOAD.to_string()
-    } else if std::path::Path::new("/dev/zloader-lsposed/boot_stage_ok").exists()
+    } else if std::path::Path::new("/dev/.zloader/lsposed/boot_stage_ok").exists()
         || std::path::Path::new("/debug_ramdisk/zloader-lsposed/boot_stage_ok").exists() {
         LIFECYCLE_BOOT_WAIT.to_string()
     } else {
@@ -605,13 +793,14 @@ fn runtime_state_body(
     let runtime_ver = runtime_version_label();
     let ksu_protocol = ksu_protocol_label();
     let nonstd_debugfs_umount_hits = NONSTD_DEBUGFS_UMOUNT_HITS.load(Ordering::Relaxed);
+    let isolated_skip_count = isolated_skip_count();
     // Debug 版保留微秒级六段分段计时；普通版不输出逐段遥测行，避免冗余。
     #[cfg(feature = "zld-debug")]
     let seg_line = format!("{}\n", crate::monitor::inject_seg_line());
     #[cfg(not(feature = "zld-debug"))]
     let seg_line = String::new();
     format!(
-        "version={runtime_ver}\nmode={mode}\nksu_protocol={ksu_protocol}\nloader_mode={loader_mode}\nbtf={}\npage_size={}\ncircuit_open={}\nscope_count={scope_count}\nzn_modules={zn_modules}\n{}crash_count={crash_count}\nlifecycle={lifecycle}\nnested_zygote_skipped={nested_zygote_skipped}\nreload_count={reload_count}\numount_mode={umount_mode}\numount_scope={umount_scope}\numount_exclude_scope={umount_exclude_scope}\numount_checked={umount_checked}\numount_ok={umount_ok}\nnonstd_debugfs_umount_hits={nonstd_debugfs_umount_hits}\numount_worker={umount_worker}\numount_avg_us={umount_avg_us}\ninject_avg_us={inject_avg_us}\ninject_samples={inject_samples}\ninject_p50_us={inject_p50_us}\ninject_p95_us={inject_p95_us}\ninject_p99_us={inject_p99_us}\nquarantined_count={quarantined}\n{}uid1000_skip={}\norigin={origin}\nnative_skip={native_skip}\ndaemon_pid={}\npid_hide={}\nupdated_at={}\n",
+        "version={runtime_ver}\nmode={mode}\nksu_protocol={ksu_protocol}\nloader_mode={loader_mode}\nbtf={}\npage_size={}\ncircuit_open={}\nscope_count={scope_count}\nzn_modules={zn_modules}\n{}crash_count={crash_count}\nlifecycle={lifecycle}\nnested_zygote_skipped={nested_zygote_skipped}\nreload_count={reload_count}\numount_mode={umount_mode}\numount_scope={umount_scope}\numount_exclude_scope={umount_exclude_scope}\numount_checked={umount_checked}\numount_ok={umount_ok}\nnonstd_debugfs_umount_hits={nonstd_debugfs_umount_hits}\nisolated_skip_count={isolated_skip_count}\numount_worker={umount_worker}\numount_avg_us={umount_avg_us}\ninject_avg_us={inject_avg_us}\ninject_samples={inject_samples}\ninject_p50_us={inject_p50_us}\ninject_p95_us={inject_p95_us}\ninject_p99_us={inject_p99_us}\nquarantined_count={quarantined}\n{}uid1000_skip={}\norigin={origin}\nnative_skip={native_skip}\ndaemon_pid={}\npid_hide={}\nupdated_at={}\n",
         if btf { 1 } else { 0 }, runtime_page_size(), if circuit { 1 } else { 0 }, telem_line(),
         seg_line, crate::monitor::uid1000_skip_count(),
         std::process::id(), crate::pid_hide::status_label(), unix_epoch()
@@ -683,5 +872,31 @@ fn write_circuit_state(crash_count: usize) {
 fn bump_rlimit() {
     if let Err(err) = setrlimit(Resource::RLIMIT_MEMLOCK, RLIM_INFINITY, RLIM_INFINITY) {
         error!("failed to remove limit on locked memory: {}", err);
+    }
+}
+
+#[cfg(test)]
+mod event_ring_tests {
+    use super::*;
+
+    #[test]
+    fn persisted_event_ring_caps_at_50_and_keeps_newest() {
+        let dir = std::env::temp_dir().join(format!("zl_event_ring_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let vd = dir.to_str().unwrap().to_string();
+        record_runtime_event_to(&vd, "bogus", 1, 10000, "bad.pkg", "ignored");
+        assert!(!dir.join("recent_events.jsonl").exists());
+        for i in 0..60 {
+            let kind = if i % 3 == 0 { "isolated" } else { "inject" };
+            record_runtime_event_to(&vd, kind, i, 10000 + i as u32, "com.demo.app", "unit");
+        }
+        let json = recent_events_json(&vd);
+        assert!(json.starts_with('[') && json.ends_with(']'), "{json}");
+        assert_eq!(json.matches("\"kind\":").count(), MAX_RECENT_EVENTS, "ring size");
+        assert!(json.contains("\"pid\":59"), "newest kept");
+        assert!(!json.contains("\"pid\":9,"), "oldest dropped");
+        assert!(json.contains("\"kind\":\"isolated\""));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

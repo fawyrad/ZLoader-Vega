@@ -4,7 +4,7 @@
 //! `zn_module` / `zn_companion_module` 入口。底层 PLT/inline/symbol resolver
 //! 全部复用 ZLoader-Vega 自己的 `plthook` 与私有 `elf_loader`。
 //!
-//! 目标进程只读 `/dev/zloader-lsposed/zn_modules.list`；原始
+//! 目标进程只读 `/dev/.zloader/lsposed/zn_modules.list`；原始
 //! `/data/adb/modules/<id>/zn_modules.txt` 由 root 侧 monitor 扫描、暂存。
 
 use std::collections::{HashMap, HashSet};

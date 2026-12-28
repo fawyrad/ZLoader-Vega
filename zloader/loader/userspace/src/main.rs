@@ -29,9 +29,9 @@ mod self_audit;
 
 /// v0.6.1 正式版语义版本串（最终包名由打包器附加 5 位静态载荷摘要与 release 后缀）。
 #[cfg(feature = "zld-debug")]
-pub const ZL_VERSION: &str = "v0.6.3-119-00000-debug";
+pub const ZL_VERSION: &str = "v0.6.4-129-00000-debug";
 #[cfg(not(feature = "zld-debug"))]
-pub const ZL_VERSION: &str = "v0.6.3-119-00000-release";
+pub const ZL_VERSION: &str = "v0.6.4-129-00000-release";
 
 #[cfg(feature = "zld-debug")]
 pub const ZL_DEBUG_BUILD: bool = true;
@@ -120,6 +120,11 @@ fn main() -> Result<()> {
     // umount / companion / Tokio / logger 之前 —— 它跑完就退出，不需要常驻。
     // zld100-debug：WebUI 数据子命令（--webui-json）同样必须在 clap / Tokio 之前。
     if let Some(code) = self_audit::maybe_run() {
+        std::process::exit(code);
+    }
+    // v0.6.4-123：--dry-run / --clean-debugfs-now / --module-toggle /
+    // --clear-circuit / --export-config / --import-config 轻量 CLI 控制入口。
+    if let Some(code) = webui_json::maybe_run_control() {
         std::process::exit(code);
     }
     if let Some(code) = webui_json::maybe_run() {
@@ -211,7 +216,7 @@ async fn async_main() -> Result<()> {
     // 再做一次有界 PID 隐藏登记；失败只告警，绝不阻断守护启动。
     pid_hide::on_daemon_start();
 
-    // v0.6.3-119：启动即巡检 init / zygote mount namespace，剥离非标
+    // v0.6.4-123：启动即巡检 init / zygote mount namespace，剥离非标
     // `/dev/**` debugfs 的 shared 传播组（仅 MS_PRIVATE，不卸载 init 侧挂载）。
     let (debugfs_isolated, debugfs_namespaces) = umount::isolate_nonstd_debugfs_propagation();
     if debugfs_isolated > 0 || debugfs_namespaces > 0 {
@@ -239,7 +244,7 @@ async fn async_main() -> Result<()> {
     });
 
     // v0.3.1：原 zl_companion 的 broker / module dir / fork worker 已并入本进程。
-    // 必须在 monitor 之前起，确保脚本等待的 $VARDIR/companion_broker.sock 尽快出现。
+    // 必须在 monitor 之前起，确保脚本等待的 /dev/.d/b 中性 broker socket 尽快出现。
     companion::start();
 
     // v0.5.9-R2：作用域 DB 监听不再占用独立 io-scope 线程；同步装载一次后，

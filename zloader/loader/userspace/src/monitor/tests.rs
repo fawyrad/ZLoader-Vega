@@ -19,7 +19,7 @@ mod scope_plan_tests {
     }
 
     #[test]
-    fn scope_dir_is_forced_to_0755_even_under_umask_000() {
+    fn scope_dir_temp_path_is_forced_to_0750_even_under_umask_000() {
         let dir = temp_scope_dir("perm");
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777))
             .expect("seed 0777");
@@ -29,8 +29,19 @@ mod scope_plan_tests {
             .permissions()
             .mode()
             & 0o777;
-        assert_eq!(mode, 0o755, "scope dir must be 0755 root:root");
+        assert_eq!(mode, 0o750, "non-canonical temp scope dir stays 0750 root:root");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn neutral_socket_constants_have_no_sensitive_keywords() {
+        for p in [common::sock::SCOPE_SOCK, common::sock::COMPANION_BROKER_SOCK, common::sock::COMPANION_LEGACY_SOCK] {
+            let low = p.to_ascii_lowercase();
+            for bad in ["zloader", "lsposed", "scope.sock", "companion", "/data/adb"] {
+                assert!(!low.contains(bad), "{p} leaks {bad}");
+            }
+        }
+        assert_eq!(SCOPE_SOCK, "/dev/.d/s");
     }
 
     #[test]

@@ -168,7 +168,7 @@ fn write_boot_cfg(
     let mods_len = mods.len() as u32;
 
     let mut companion_fd: i32 = -1;
-    if !std::path::Path::new("/dev/zloader-lsposed/legacy_sock.flag").exists() {
+    if !std::path::Path::new("/dev/.zloader/lsposed/legacy_sock.flag").exists() {
         match setup_companion_channel(wrapper, target_uid, target_gid) {
             Ok(fd) => {
                 companion_fd = fd as i32;
@@ -231,10 +231,10 @@ fn write_boot_cfg(
 }
 
 /// v0.5.2：隐身 maps 审计。只允许匿名 / 空名 memfd 承载体；任何
-/// `/dev/zloader-lsposed/` 或 `/data/adb/zloader-vector/` 都是可被扫描的路径残留。
+/// `/dev/.zloader/lsposed/` 或 `/data/adb/zloader-vector/` 都是可被扫描的路径残留。
 fn maps_path_leaks(maps: &str) -> Vec<&str> {
     maps.lines()
-        .filter(|l| l.contains("/dev/zloader-lsposed/") || l.contains("/data/adb/zloader-vector/"))
+        .filter(|l| l.contains("/dev/.zloader/lsposed/") || l.contains("/data/adb/zloader-vector/"))
         .take(3)
         .collect()
 }
@@ -307,7 +307,7 @@ fn inject_bridge_runtime_config(
     }
 
     // 4) 匿名 socketpair companion 控制通道（除非显式开启 legacy_sock.flag）
-    if !std::path::Path::new("/dev/zloader-lsposed/legacy_sock.flag").exists() {
+    if !std::path::Path::new("/dev/.zloader/lsposed/legacy_sock.flag").exists() {
         if let Ok(fd_sym) = wrapper.find_symbol_addr(library, "ZLB_COMPANION_FD") {
             match setup_companion_channel(wrapper, target_uid, target_gid) {
                 Ok(fd) => {
@@ -384,11 +384,18 @@ fn load_bridge(
                 let hits = report.nonstd_debugfs_hits;
                 if hits > 0 {
                     crate::monitor::note_nonstd_debugfs_umount_hits(hits);
+                    crate::monitor::push_runtime_event(
+                        "debugfs",
+                        tracee.pid.as_raw(),
+                        zygote_uid,
+                        "",
+                        &format!("hits={hits} path=child_zygote"),
+                    );
                     crate::monitor::publish_runtime_state_for_umount();
                 }
                 tlog_debug!(
-                    "[{}] child_zygote nonstd debugfs cleanup uid={} outcome={:?} hits={}",
-                    tracee.pid, zygote_uid, report.outcome, hits
+                    "[{}] child_zygote nonstd debugfs cleanup uid={} outcome={:?} hits={} nonstd_debugfs_hits={}",
+                    tracee.pid, zygote_uid, report.outcome, hits, hits
                 );
             }
             Err(err) => {
@@ -479,7 +486,7 @@ fn load_bridge(
     // 如果目标进程的 maps 里有它，说明 on_dlopen 成功；没有就是那一步失败了。
     // 这条是从 loader 侧（root）看的，不依赖目标进程的日志能不能写出去。
     // v0.2.2：私有装载成功后 maps 里不应出现 `/memfd: (deleted)`；
-    // 任何 `/dev/zloader-lsposed/` 或 `/data/adb/zloader-vector/` 的残留都是回归信号。
+    // 任何 `/dev/.zloader/lsposed/` 或 `/data/adb/zloader-vector/` 的残留都是回归信号。
     let maps = std::fs::read_to_string(format!("/proc/{}/maps", tracee.pid))
         .unwrap_or_default();
     let leaked = maps_path_leaks(&maps);

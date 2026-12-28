@@ -1,8 +1,8 @@
 //! companion —— zloader 内置的 `connectCompanion` / `getModuleDir` 服务端（原 zl_companion 合并）
 //!
 //! 进程模型：
-//!   * 常驻 root 进程，监听 `/dev/zloader-lsposed/companion.sock`；
-//!   * 启动时尝试 `dlopen("/dev/zloader-lsposed/liblsposed.so")` 并解析
+//!   * 常驻 root 进程，监听 `/dev/.zloader/lsposed/companion.sock`；
+//!   * 启动时尝试 `dlopen("/dev/.zloader/lsposed/liblsposed.so")` 并解析
 //!     `zygisk_companion_entry(int)`；**解析不到也照样常驻**（v1.4.4 起），
 //!     因为本进程还负责 getModuleDir 的 root 代理；
 //!   * accept 后先 peek 首字节决定走哪条路：

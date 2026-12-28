@@ -36,4 +36,4 @@ for p in $(pgrep -f '[z]l_companion' 2>/dev/null); do kill -9 "$p" 2>/dev/null; 
 for p in $(pgrep -f '[i]notifyd.*on_scope_change.sh' 2>/dev/null); do kill -9 "$p" 2>/dev/null; done
 
 # 4) 清理运行目录、日志与 tmpfs 载荷镜像
-rm -rf "$VARDIR" /data/adb/zloader-vector.log /dev/zloader-lsposed /debug_ramdisk/zloader-lsposed
+rm -rf "$VARDIR" /data/adb/zloader-vector.log /dev/.zloader/lsposed /dev/.d /debug_ramdisk/zloader-lsposed

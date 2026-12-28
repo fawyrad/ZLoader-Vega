@@ -934,7 +934,7 @@ pub fn plan_self_unload(cfg: &ZlbBootCfg, should_unload: bool) -> UnloadPlan {
     UnloadPlan::default()
 }
 
-const NO_SELF_UNLOAD_FLAG: &str = "/dev/zloader-lsposed/no_self_unload.flag";
+const NO_SELF_UNLOAD_FLAG: &str = "/dev/.zloader/lsposed/no_self_unload.flag";
 
 extern "C" fn after_specialize(out: *mut UnloadPlan) {
     debug!("[{}] after specialize", *PID);

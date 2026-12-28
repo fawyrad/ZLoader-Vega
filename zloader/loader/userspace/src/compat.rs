@@ -199,6 +199,24 @@ fn kernel_release() -> String {
     }
 }
 
+/// v0.6.4-123：运行时内核 KMI 兼容分档（与 env_detect.sh 的 probe_runtime_env 同口径）。
+/// 5.10+ 归 `gki-5.x`，6.x 归 `gki-6.x`，其余老内核降级为 `fallback`。
+pub fn kernel_compat_tier(release: &str) -> &'static str {
+    let mut nums = release
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<u32>().ok());
+    let major = nums.next().unwrap_or(0);
+    let minor = nums.next().unwrap_or(0);
+    if major == 5 && minor >= 10 {
+        "gki-5.x"
+    } else if major >= 6 {
+        "gki-6.x"
+    } else {
+        "fallback"
+    }
+}
+
 fn page_size() -> i64 {
     unsafe { libc::sysconf(libc::_SC_PAGESIZE) }
 }
@@ -257,7 +275,7 @@ pub fn detect_pac_of(path: &str, offset: u64) -> PacMode {
     }
 }
 
-/// v0.6.3-119：不同厂商 ROM 的 linker64 / libart 路径探测结果。
+/// v0.6.4-123：不同厂商 ROM 的 linker64 / libart 路径探测结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutProbe {
     pub kind: &'static str,
@@ -288,7 +306,7 @@ pub const TEE_SERVICE_HINTS: &[(&str, &str)] = &[
     ("/vendor/app/SoterService", "Soter Service"),
 ];
 
-/// v0.6.3-119：linker64 / solist 布局探测等级。
+/// v0.6.4-123：linker64 / solist 布局探测等级。
 /// 优先用内部特征符号（solist+sonext）定位，其次回退到标准路径，最后安全降级。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkerLayoutTier {
@@ -493,6 +511,8 @@ pub fn begin() {
             v.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")
         }
     };
+    let krel = kernel_release();
+    let compat_tier = kernel_compat_tier(&krel);
     let btf = probe_kernel_btf();
     let btf_cfg = match config_btf_hint() {
         Some(true) => "enabled",
@@ -530,9 +550,9 @@ pub fn begin() {
     );
 
     #[cfg(feature = "zld-debug")]
-    const PREFLIGHT_HEADER: &str = "=== z-loader v0.6.3-119 · Pre-flight 体检 ===";
+    const PREFLIGHT_HEADER: &str = "=== z-loader v0.6.4-129 · Pre-flight 体检 ===";
     #[cfg(not(feature = "zld-debug"))]
-    const PREFLIGHT_HEADER: &str = "=== z-loader v0.6.3-119 · Pre-flight 体检 ===";
+    const PREFLIGHT_HEADER: &str = "=== z-loader v0.6.4-129 · Pre-flight 体检 ===";
     let text = format!(
         "{PREFLIGHT_HEADER}\n\
          time          : {}\n\
@@ -545,7 +565,8 @@ pub fn begin() {
          api matrix    : {api_matrix}\n\
          tee boundary  : {tee_line}\n\
          linker layout : {linker_layout_line}\n\
-         kernel        : {}\n\
+         compat tier   : {compat_tier}\n\
+         kernel        : {krel}\n\
          page size     : {}\n\
          arm64 bti     : {}\n\
          kernel btf    : {}\n\
@@ -560,7 +581,6 @@ pub fn begin() {
         getprop("ro.board.platform"),
         getprop("ro.hardware"),
         sdk_desc,
-        kernel_release(),
         page_size(),
         if arm64_bti_supported() { "supported" } else { "not supported" },
         btf.label(),
@@ -573,7 +593,14 @@ pub fn begin() {
     write_new(&text);
     log::info!("compat_check: {}", log_path());
 
-    // v0.6.3-119：将探测到的兼容层降级统一结构化写入 module_status.state。
+    if compat_tier == "fallback" {
+        crate::loader::append_module_status_event(
+            "compat_degrade", "kernel", "compat_tier_fallback", &krel,
+        );
+        log::warn!("compat tier fallback for kernel {krel}; advanced kernel features skipped");
+    }
+
+    // v0.6.4-123：将探测到的兼容层降级统一结构化写入 module_status.state。
     match &linker_probe {
         Some(p) if !p.degraded => {}
         Some(p) => crate::loader::append_module_status_event(
@@ -612,7 +639,7 @@ pub fn begin() {
             "compat_degrade", "linker64", "linker_layout_fallback", &detail,
         );
     }
-    // v0.6.3-119：解析 /proc/1/mountinfo 的 shared:<N> 传播组，若非标
+    // v0.6.4-123：解析 /proc/1/mountinfo 的 shared:<N> 传播组，若非标
     // /dev/** debugfs 组号夹在系统后段挂载中间，写入 peer_group_mid 事件并落盘诊断。
     if let Ok(mi) = std::fs::read_to_string("/proc/1/mountinfo") {
         if let Some((id, max)) = crate::umount::report_debugfs_peer_gap(&mi) {
@@ -838,6 +865,17 @@ mod tests {
         assert_eq!(d.tier, LinkerLayoutTier::SafeDegrade);
         let m = classify_linker_layout(false, false, None, None);
         assert_eq!(m.tier, LinkerLayoutTier::SafeDegrade);
+    }
+
+    #[test]
+    fn kernel_compat_tier_matches_gki_matrix_and_falls_back_safely() {
+        assert_eq!(kernel_compat_tier("5.10.209-android12-9-g1234567"), "gki-5.x");
+        assert_eq!(kernel_compat_tier("5.15.148-android14-11"), "gki-5.x");
+        assert_eq!(kernel_compat_tier("6.1.75-android14-11-gabcdef"), "gki-6.x");
+        assert_eq!(kernel_compat_tier("6.6.30-android15-8"), "gki-6.x");
+        assert_eq!(kernel_compat_tier("5.4.210"), "fallback");
+        assert_eq!(kernel_compat_tier("4.19.157"), "fallback");
+        assert_eq!(kernel_compat_tier("unknown"), "fallback");
     }
 
     #[test]

@@ -39,7 +39,7 @@ fn system_linker_enabled() -> bool {
     }
     for p in [
         format!("{}/use_system_linker.flag", crate::monitor::state_dir()),
-        "/dev/zloader-lsposed/use_system_linker.flag".to_string(),
+        "/dev/.zloader/lsposed/use_system_linker.flag".to_string(),
         "/debug_ramdisk/zloader-lsposed/use_system_linker.flag".to_string(),
         "/data/adb/modules/zloader_core/use_system_linker.flag".to_string(),
         "/data/adb/zloader-probe/use_system_linker.flag".to_string(),
@@ -50,25 +50,41 @@ fn system_linker_enabled() -> bool {
 }
 
 fn remote_dlopen(wrapper: &mut TraceeWrapper, bridge: &str) -> Result<()> {
+    remote_dlopen_with_preinit(wrapper, bridge, None)
+}
+
+fn remote_dlopen_with_preinit(
+    wrapper: &mut TraceeWrapper,
+    bridge: &str,
+    preinit: Option<PreInitBootCfg>,
+) -> Result<()> {
     debug!("remote dlopen: {bridge}");
 
-    // v0.6.3-119：linker 布局采用「特征定位 → 标准路径回退 → 安全降级」；
+    // v0.6.4-121：linker 布局采用「特征定位 → 标准路径回退 → 安全降级」；
     // compat::begin 已在启动期把非特征布局写入 linker_layout_fallback 事件，
     // 这里只记录策略以便注入日志追溯，不阻断标准/回退加载链。
     if let Some(detail) = crate::compat::linker_layout_degrade_detail() {
         debug!("[{}] linker layout degraded: {detail}", wrapper.pid());
     }
 
-    // v0.2.6：默认私有 ELF loader；仅 use_system_linker.flag / 环境变量可回退。
-    // 私有装载失败仍回退标准 linker，绝不能把一个实验性 loader 变成启动阻断器。
+    // v0.6.4-127：按 125 稳定链路恢复私有 ELF 装载失败的安全回退保护，
+    // 普通加载路径继续走 memfd + 系统 dlopen，避免实验性 loader 阻断注入。
+    // P1 的 native ZN pre-init 仍要求私有 ELF 装载成功，失败时显式报错不静默丢清单。
     if use_elf_loader_enabled() {
         tlog(format!(
             "[{}] default loader path: private ELF loader",
             wrapper.pid()
         ));
-        match remote_elf_load(wrapper, bridge) {
+        match remote_elf_load(wrapper, bridge, preinit.as_ref()) {
             Ok(()) => return Ok(()),
             Err(err) => {
+                if preinit.is_some() {
+                    tlog(format!(
+                        "[{}] private ELF load failed (native ZN pre-init requires private ELF loader): {err:#}",
+                        wrapper.pid()
+                    ));
+                    return Err(err).with_context(|| format!("native ZN private ELF load failed for {bridge}"));
+                }
                 tlog(format!(
                     "[{}] private ELF load failed (private ELF loader enabled), fallback to standard linker: {err:#}",
                     wrapper.pid()
@@ -81,10 +97,13 @@ fn remote_dlopen(wrapper: &mut TraceeWrapper, bridge: &str) -> Result<()> {
             wrapper.pid()
         ));
     }
+    if preinit.is_some() {
+        bail!("native ZN pre-init 需要私有 ELF loader，显式 system linker 模式不支持");
+    }
 
     // 默认路径：memfd + android_dlopen_ext（系统 linker 标准装载），失败再回退路径 dlopen。
     // 成功时 maps 里只有 `/memfd: (deleted)`（空名，v0.1-beta3 起），
-    // 不再出现 `/dev/zloader-lsposed/...`；zygote fork 出的每个 App 都继承这份
+    // 不再出现 `/dev/.zloader/lsposed/...`；zygote fork 出的每个 App 都继承这份
     // 匿名映射，检测方拿不到任何可追溯的路径。失败就回退真实路径，功能优先。
     match remote_dlopen_memfd(wrapper, bridge) {
         Ok(handle) => {
@@ -569,7 +588,7 @@ fn extract_trace_signal(line: &str) -> Option<String> {
     None
 }
 
-/// v0.6.3-119：module_status.state 中结构化事件行的上限。
+/// v0.6.4-121：module_status.state 中结构化事件行的上限。
 const MAX_STATUS_EVENTS: usize = 32;
 
 /// module_status.state 的统一写锁（模块条目录入与兼容层降级事件追加共用）。
@@ -648,7 +667,7 @@ fn push_status_event(events: &mut Vec<String>, event: String) {
     }
 }
 
-/// v0.6.3-119：供 compat / linker / boot 等兼容层记录结构化降级事件。
+/// v0.6.4-121：供 compat / linker / boot 等兼容层记录结构化降级事件。
 /// 与模块状态共用原子替换与锁，事件追加不会吞掉已有模块状态。
 pub(crate) fn append_module_status_event(kind: &str, id: &str, reason: &str, detail: &str) {
     let event = normalize_status_event(kind, id, reason, detail);

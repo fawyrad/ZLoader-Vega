@@ -66,7 +66,7 @@ fi
 STATE=""
 STATE_DIR=""
 
-for _d in /dev/zloader-lsposed /debug_ramdisk/zloader-lsposed "${ZLOADER_VARDIR:-/data/adb/zloader-vector}"; do
+for _d in /dev/.zloader/lsposed /debug_ramdisk/zloader-lsposed "${ZLOADER_VARDIR:-/data/adb/zloader-vector}"; do
     if [ -f "$_d/runtime_state" ]; then
         STATE="$_d/runtime_state"
         STATE_DIR="$_d"

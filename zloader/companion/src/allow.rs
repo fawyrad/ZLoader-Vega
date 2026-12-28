@@ -1,6 +1,7 @@
 static SOCKCREATE_LOCK: Mutex<()> = Mutex::new(());
 
-const SOCK_PATH: &str = "/dev/zloader-lsposed/companion.sock";
+/// v0.6.4-129 P1：legacy companion 回退通道改绑无特征中性短名 `/dev/.d/c`。
+const SOCK_PATH: &str = common::sock::COMPANION_LEGACY_SOCK;
 /// v0.1-beta10：root 专属内部接管通道（su <-> su，0600 root:root，零自定义 SELinux 类型）。
 /// zloader 通过 pidfd_getfd 取回目标进程的匿名 socketpair 对端并经此通道转交给 zl_companion。
 /// v0.2.1：运行目录优先取 ZLOADER_VARDIR（临时 Root / 独立目录），
@@ -12,11 +13,14 @@ fn vardir() -> String {
         .unwrap_or_else(|| "/data/adb/zloader-vector".to_string())
 }
 
+/// v0.6.4-129 P1：broker 监听套接字固定为 `/dev/.d/b`，避免
+/// `/proc/net/unix` 暴露 `/data/adb` / `zloader` / `companion` 等字面量；
+/// 仍只允许 root 同域客户端接入（0600 root:root + SO_PEERCRED）。
 fn broker_sock_path() -> String {
-    format!("{}/companion_broker.sock", vardir())
+    common::sock::COMPANION_BROKER_SOCK.to_string()
 }
-const LEGACY_SOCK_FLAG: &str = "/dev/zloader-lsposed/legacy_sock.flag";
-const PAYLOAD: &str = "/dev/zloader-lsposed/liblsposed.so";
+const LEGACY_SOCK_FLAG: &str = "/dev/.zloader/lsposed/legacy_sock.flag";
+const PAYLOAD: &str = "/dev/.zloader/lsposed/liblsposed.so";
 fn log_file_path() -> String {
     format!("{}/companion.log", vardir())
 }
@@ -75,7 +79,7 @@ fn allow_list_path() -> String {
 fn enabled_lists() -> Vec<String> {
     vec![
         format!("{}/enabled_modules.list", vardir()),
-        "/dev/zloader-lsposed/enabled_modules.list".to_string(),
+        "/dev/.zloader/lsposed/enabled_modules.list".to_string(),
         "/debug_ramdisk/zloader-lsposed/enabled_modules.list".to_string(),
     ]
 }
@@ -391,7 +395,7 @@ fn module_allowed_by(
 fn lsposed_uids_paths() -> Vec<String> {
     let mut paths = vec![format!("{}/lsposed_uids.list", vardir())];
     for p in [
-        "/dev/zloader-lsposed/lsposed_uids.list",
+        "/dev/.zloader/lsposed/lsposed_uids.list",
         "/debug_ramdisk/zloader-lsposed/lsposed_uids.list",
     ] {
         if !paths.iter().any(|x| x == p) {
@@ -435,14 +439,14 @@ fn lsposed_snapshot() -> Vec<u32> {
 // ---------------------------------------------------------------------------
 // v0.1-beta9 §3.4：可选的「模块 → 目标 uid」作用域绑定（仅 ZLoader 侧读取）
 //
-// 文件：/dev/zloader-lsposed/module_scopes/<id>.list，每行一个 uid，0644、
+// 文件：/dev/.zloader/lsposed/module_scopes/<id>.list，每行一个 uid，0644、
 // system_file 标签。**发布方是 beta9 的 Vector**，本版只做消费侧：
 //   * 文件存在   → 普通 App 的请求必须命中名单（空文件 = 拒绝所有普通 App）；
 //   * 文件不存在 → 维持「已启用即放行」的现状，绝不扩大拒绝面。
 // root(0) / system_server(1000) 不读该文件，行为不变。
 // ---------------------------------------------------------------------------
 const MODULE_SCOPES_DIRS: [&str; 2] = [
-    "/dev/zloader-lsposed/module_scopes",
+    "/dev/.zloader/lsposed/module_scopes",
     "/debug_ramdisk/zloader-lsposed/module_scopes",
 ];
 

@@ -73,7 +73,7 @@ struct Entry {
     /// v0.3.2：hook_by_base 的登记来源；0 表示普通 register。
     /// 还原时只删除同一 base+symbol 的条目，不会误删标准 Zygisk 的 hook。
     base_key: usize,
-    /// v0.6.3-119：登记该 hook 的模块 owner（回调窗口外为空串）。
+    /// v0.6.4-121：登记该 hook 的模块 owner（回调窗口外为空串）。
     owner: String,
 }
 
@@ -89,7 +89,7 @@ pub fn register(lib_pattern: &str, symbol: &str, new_fn: usize, old_out: usize) 
     register_owned(lib_pattern, symbol, new_fn, old_out, "");
 }
 
-/// v0.6.3-119：带模块归属的登记入口；`owner` 用于失败回滚/卸载时按模块复原。
+/// v0.6.4-121：带模块归属的登记入口；`owner` 用于失败回滚/卸载时按模块复原。
 pub fn register_owned(
     lib_pattern: &str, symbol: &str, new_fn: usize, old_out: usize, owner: &str,
 ) {
@@ -371,7 +371,7 @@ impl ProtGuard {
     }
 }
 
-/// v0.6.3-119：已改写槽位链。同一槽位重复 Hook 时保留首次原始目标地址，
+/// v0.6.4-121：已改写槽位链。同一槽位重复 Hook 时保留首次原始目标地址，
 /// 并用 links 记录各 owner 的覆盖链；owner 回滚/卸载时弹出该 owner 的条目，
 /// 仍有后续 owner 时写回链顶函数，否则恢复原始目标。
 #[derive(Clone)]
@@ -778,7 +778,7 @@ pub fn unhook_by_base(base: usize, symbol: &str) {
     if let Ok(mut regs) = REGISTRY.lock() {
         regs.retain(|e| !(e.base_key == base && e.symbol == symbol));
     }
-    // v0.6.3-119：同时把已改写的 GOT 槽位按原始权限安全复原。
+    // v0.6.4-121：同时把已改写的 GOT 槽位按原始权限安全复原。
     let restored = restore_by_base(base, symbol);
     if restored > 0 {
         crate::abi::trace_api(&format!(

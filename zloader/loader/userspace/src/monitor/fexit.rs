@@ -36,6 +36,27 @@ fn start_kretprobe_engine(
     Ok(links)
 }
 
+/// v0.6.4-121：事件驱动 debugfs 传播组巡检（替代 15s 周期 sleep）。
+/// 仅在 zygote 启动、App 注入、NativeExec 与热重载事件到达时执行；
+/// 空闲待机零唤醒，`isolate_nonstd_debugfs_propagation` 内部无 shared 目标时
+/// 不 fork、不写日志。
+pub(crate) fn isolate_debugfs_on_event(reason: &str) -> (usize, usize) {
+    let (isolated, namespaces) = crate::umount::isolate_nonstd_debugfs_propagation();
+    if isolated > 0 || namespaces > 0 {
+        crate::loader::tlog(format!(
+            "[debugfs-private] event={reason} isolated={isolated} namespaces={namespaces}"
+        ));
+        crate::monitor::push_runtime_event(
+            "debugfs",
+            0,
+            0,
+            "",
+            &format!("isolated={isolated} namespaces={namespaces} reason={reason}"),
+        );
+    }
+    (isolated, namespaces)
+}
+
 pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> Result<()> {
     bump_rlimit();
     // v0.5.3 R2：页大小只读一次，后续 runtime_state 直接取缓存。
@@ -220,15 +241,15 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
     // v0.3.5：`force_uprobe.flag` 强制 uprobe 档；uprobe 无法 load/attach 时
     // 必须回退 tracepoint 而不是熔断。`use_uprobe.flag` 仍是普通手动档。
     let force_uprobe = std::path::Path::new(&format!("{}/force_uprobe.flag", state_dir())).exists()
-        || std::path::Path::new("/dev/zloader-lsposed/force_uprobe.flag").exists()
+        || std::path::Path::new("/dev/.zloader/lsposed/force_uprobe.flag").exists()
         || std::env::var("ZLOADER_FORCE_UPROBE").ok().as_deref() == Some("1");
     let use_uprobe = force_uprobe
         || std::path::Path::new(&format!("{}/use_uprobe.flag", state_dir())).exists()
-        || std::path::Path::new("/dev/zloader-lsposed/use_uprobe.flag").exists();
+        || std::path::Path::new("/dev/.zloader/lsposed/use_uprobe.flag").exists();
     // v0.4.6：显式跳过 fexit/kretprobe 两级，直接从 tracepoint 档开始尝试。
     let use_tracepoint =
         std::path::Path::new(&format!("{}/use_tracepoint.flag", state_dir())).exists()
-        || std::path::Path::new("/dev/zloader-lsposed/use_tracepoint.flag").exists()
+        || std::path::Path::new("/dev/.zloader/lsposed/use_tracepoint.flag").exists()
         || std::path::Path::new("/debug_ramdisk/zloader-lsposed/use_tracepoint.flag").exists();
     if force_uprobe {
         crate::loader::tlog("force_uprobe.flag 存在：强制 uprobe 档，失败自动回退 tracepoint".to_string());
@@ -246,7 +267,7 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
     let bridge_32_path = if bridge.ends_with("liblsposed_loader.so") {
         bridge.replace("liblsposed_loader.so", "liblsposed_loader32.so")
     } else {
-        "/dev/zloader-lsposed/liblsposed_loader32.so".to_string()
+        "/dev/.zloader/lsposed/liblsposed_loader32.so".to_string()
     };
     let mut bridge_32 = String::new();
     let mut args_count_32 = 0usize;
@@ -546,15 +567,6 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
     publish_runtime_state();
     let _ = (&global_link, &link_32, &_tp_link, &_fexit_link, &_kprobe_links);
 
-    // v0.6.3-119：Scene 等工具可能在守护启动后才挂载 `/dev/*` debugfs；
-    // 周期巡检 init/zygote 命名空间并自动 MS_PRIVATE，空闲时不产生附加日志。
-    task::spawn(async {
-        loop {
-            tokio::time::sleep(Duration::from_secs(15)).await;
-            let _ = task::spawn_blocking(crate::umount::isolate_nonstd_debugfs_propagation).await;
-        }
-    });
-
     // v1.4.0：uprobe 已 load + attach，eBPF 指令里的 ZYGOTE_PID fd 引用已固化；
     // 此时 take_map 只移走 Rust 侧的 map 句柄，不影响已加载程序。
     // 该句柄由两个后端共享：① allow.list 轮询热更新（冷启动/手工编辑兜底）
@@ -666,6 +678,7 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                     crate::loader::tlog(
                         "[circuit] 冷却窗口已到点，自动复位，恢复注入".to_string()
                     );
+                    crate::monitor::push_runtime_event("circuit", 0, 0, "", "cooldown_reset");
                 } else {
                     crate::loader::tlog("[circuit] 状态文件已删除，熔断解除，恢复注入".to_string());
                 }
@@ -691,6 +704,7 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
             }
             _ = sigusr1.recv() => {
                 handle_soft_reload();
+                isolate_debugfs_on_event("soft_reload");
                 continue;
             }
             res = async {
@@ -737,6 +751,7 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                         ));
                     } else {
                         main_zygote_pids.insert(pid);
+                        isolate_debugfs_on_event("zygote_started");
                         // v1.3.2 P2：移除了历史上的 zygote 探针/自检/注入实验线程
                         // （zygote_selftest / zygote_inject / probe_zygote）。
                         // 真正的注入统一由全局 uprobe 的 RequireInject 事件驱动，
@@ -791,6 +806,9 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                                     circuit.window_secs(),
                                     circuit.threshold()
                                 );
+                                crate::monitor::push_runtime_event(
+                                    "circuit", pid, 0, "zygote", &format!("open crashes={crashes}"),
+                                );
                             } else {
                                 warn!("zygote crashed: {pid}（{crashes}/{} 次，熔断已开启）",
                                       circuit.threshold());
@@ -838,7 +856,10 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                     } else if !begin_inflight(pid) {
                         crate::loader::tlog(format!("[{pid}] duplicate inject event, skip"));
                     } else {
+                        isolate_debugfs_on_event("require_inject");
                         let permits = inject_permits();
+                        let ev_uid = crate::monitor::proc_uid_for_event(pid);
+                        crate::monitor::push_runtime_event("inject", pid, ev_uid, "", "require_inject");
                         task::spawn(async move {
                             let _permit = permits.acquire_owned().await;
                             let _dedup = InFlightGuard::new(pid);
@@ -873,6 +894,10 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                     } else if !begin_inflight(pid) {
                         crate::loader::tlog(format!("[{pid}] duplicate tracepoint inject event, skip"));
                     } else {
+                        isolate_debugfs_on_event("require_inject_tp");
+                        crate::monitor::push_runtime_event(
+                            "inject", pid, uid as u32, "", "require_inject_tp",
+                        );
                         let permits = inject_permits();
                         task::spawn(async move {
                             let _permit = permits.acquire_owned().await;
@@ -898,8 +923,8 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                             (!s.is_empty()).then_some(s)
                         })
                         .unwrap_or_default();
-                    let matched = find_staged_zn_entry(&exe, &comm, &cmdline0, None);
-                    if matched.is_none() {
+                    let matched_entries = find_staged_zn_entries(&exe, &comm, &cmdline0, None);
+                    if matched_entries.is_empty() {
                         // eBPF 按 comm hash 触发，路径/同名 basename 可能更宽；
                         // 用户态必须二次精确校验，不匹配立即放行。
                         let _ = kill(Pid::from_raw(pid), Signal::SIGCONT);
@@ -907,24 +932,28 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                             "[{pid}] native exec: no manifest match exe={exe:?}, SIGCONT"
                         ));
                     } else if circuit.is_open() {
-                        let entry = matched.as_ref().expect("checked");
                         let _ = kill(Pid::from_raw(pid), Signal::SIGCONT);
                         crate::loader::tlog(format!(
                             "[{pid}] native exec: circuit open, skip + SIGCONT ({})",
-                            entry.module_id
+                            matched_entries.first().map(|e| e.module_id.as_str()).unwrap_or("?")
                         ));
                     } else if !begin_inflight(pid) {
                         crate::loader::tlog(format!("[{pid}] duplicate native inject event, skip"));
                     } else {
-                        let entry = matched.as_ref().expect("checked");
+                        isolate_debugfs_on_event("native_exec");
+                        let ev_uid = crate::monitor::proc_uid_for_event(pid);
+                        let mid = matched_entries.first().map(|e| e.module_id.clone()).unwrap_or_default();
+                        crate::monitor::push_runtime_event(
+                            "inject", pid, ev_uid, &comm, &format!("native_exec module={mid}"),
+                        );
                         let bridge = bridge.to_string();
                         let bridge32 = bridge_32.clone();
-                        let mid = entry.module_id.clone();
+                        let entries = matched_entries;
                         let permits = inject_permits();
                         task::spawn(async move {
                             let _permit = permits.acquire_owned().await;
                             let _dedup = InFlightGuard::new(pid);
-                            if let Err(err) = loader::handle_native_exec(pid, &bridge, &bridge32) {
+                            if let Err(err) = loader::handle_native_exec(pid, &bridge, &bridge32, &entries) {
                                 error!("native inject {pid} ({mid}) failed: {err:#}");
                                 let _ = kill(Pid::from_raw(pid), Signal::SIGCONT);
                             }
@@ -950,6 +979,10 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                             warn!("[{pid}] umount skip SIGCONT failed: {err}");
                         }
                     } else {
+                        // v0.6.4-123：RequireUmount 路径同样联动 debugfs/tracefs 传播组
+                        // 私有化，覆盖 Scene 在开机后动态挂载的 shared /dev/* 场景，
+                        // 无目标时函数内部微秒级返回，不 fork、不写日志。
+                        isolate_debugfs_on_event("require_umount");
                         // v0.6.3：isolated_app (99000..99999) / app_zygote 走仅
                         // 非标 debugfs 的专用清理，不参与普通 App 模块卸载。
                         let debugfs_only = !should_umount_uid(uid)
@@ -985,6 +1018,15 @@ pub async fn main(bridge: &str, filter: Option<&str>, late_inject_ss: bool) -> R
                                     let debugfs_hits = report.nonstd_debugfs_hits;
                                     if debugfs_hits > 0 {
                                         note_nonstd_debugfs_umount_hits(debugfs_hits);
+                                        crate::monitor::push_runtime_event(
+                                            "debugfs",
+                                            pid,
+                                            uid as u32,
+                                            "",
+                                            &format!(
+                                                "hits={debugfs_hits} path=require_umount outcome={outcome:?}"
+                                            ),
+                                        );
                                     }
                                     if checked || ok > 0 || debugfs_hits > 0 {
                                         // Custom 立即刷；Global 2s 合并，避免后台写风暴。

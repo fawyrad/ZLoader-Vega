@@ -271,6 +271,7 @@ pub fn run_stage(o: &StageOptions) -> Result<StageReport> {
         // 等价旧 shell 的 `rm -rf` + `mkdir -p`：tmpfs 每次开机都是空的，
         // 重来一遍可以保证不残留上次的结构。
         reset_dir(&lspdir)?;
+        secure_lspdir(&lspdir)?;
         for sub in ["zn_modules", "scopes", "modules", "modules32"] {
             ensure_dir(&lspdir.join(sub))?;
         }
@@ -289,6 +290,7 @@ pub fn run_stage(o: &StageOptions) -> Result<StageReport> {
     report.uids = publish_uids(o, &lspdir)?;
     sync_anon_flag(o, &lspdir)?;
     chcon_tree(&lspdir);
+    secure_lspdir(&lspdir)?;
 
     report.elapsed_us = started.elapsed().as_micros();
     Ok(report)
@@ -297,9 +299,15 @@ pub fn run_stage(o: &StageOptions) -> Result<StageReport> {
 /// `/dev` 优先，其次 `/debug_ramdisk`；两个都不可写就报错让 shell 回退。
 fn pick_lspdir() -> Result<PathBuf> {
     let mut last = None;
-    for base in ["/dev", "/debug_ramdisk"] {
-        let dir = Path::new(base).join("zloader-lsposed");
-        match ensure_dir(&dir) {
+    let mut candidates = vec![PathBuf::from("/dev/.zloader/lsposed"), PathBuf::from("/debug_ramdisk/zloader-lsposed")];
+    // 兼容旧测试/临时根：若 /dev 分支不可写仍尝试 debug_ramdisk 回退。
+    if let Ok(over) = std::env::var("ZL_LSPDIR") {
+        if !over.trim().is_empty() {
+            candidates.insert(0, PathBuf::from(over));
+        }
+    }
+    for dir in candidates {
+        match ensure_dir(&dir).and_then(|_| secure_lspdir(&dir)) {
             Ok(()) => return Ok(dir),
             Err(e) => last = Some(e),
         }
@@ -320,6 +328,40 @@ fn reset_dir(dir: &Path) -> io::Result<()> {
 fn ensure_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o755))
+}
+
+/// v0.6.4-129 P0：'/dev/.zloader/lsposed' 为隐藏受控路径：
+/// 父目录 '/dev/.zloader' 与载荷目录统一 0711 owner 1000:0（drwx--x--x），
+/// 普通 App 不能 ls 列举，但 shell(2000)/掉权后的作用域 App 可穿越读取已知路径；
+/// 两个目录均补齐 `u:object_r:system_file:s0` 标签，消除父目录 device:s0 差异。
+/// 同时创建/加固中性套接字目录 `/dev/.d`（0711，system_file）并放置旧 scope 兼容符号链接。
+fn secure_lspdir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let canonical = Path::new("/dev/.zloader/lsposed");
+    if dir == canonical {
+        for d in [Path::new("/dev/.zloader"), canonical, Path::new(common::sock::SOCK_DIR)] {
+            fs::create_dir_all(d)?;
+            fs::set_permissions(d, fs::Permissions::from_mode(0o711))?;
+            let cp = CString::new(d.as_os_str().as_bytes())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "dir contains NUL"))?;
+            if unsafe { libc::chown(cp.as_ptr(), 1000, 0) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            chcon_one(d);
+        }
+        let legacy = Path::new(common::sock::LEGACY_SCOPE_LINK);
+        let _ = fs::remove_file(legacy);
+        let _ = std::os::unix::fs::symlink(common::sock::SCOPE_SOCK, legacy);
+        return Ok(());
+    }
+    if dir == Path::new("/debug_ramdisk/zloader-lsposed") {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o750))?;
+        if let Ok(cp) = CString::new(dir.as_os_str().as_bytes()) {
+            unsafe { libc::chown(cp.as_ptr(), 1000, 0) };
+        }
+        return Ok(());
+    }
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o750))
 }
 
 fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {

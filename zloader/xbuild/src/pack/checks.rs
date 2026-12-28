@@ -92,10 +92,10 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     let __ok = ((c.eq(&c.get(&v_b.clone(), &V::I(4)), &V::I(2)))) && ((c.eq(&c.get(&c.call("struct.unpack_from", &[V::S(String::from("<H")), v_b.clone(), V::I(18)], &[]), &V::I(0)), &V::I(183))));
     c.check(&V::S(String::from("bin/zloader ELF64/AARCH64")), __ok, &V::N);
     let mut v_zl = c.get(&c.g("new"), &V::S(String::from("bin/zloader")));
-    let __ok = (c.contains(&V::S(String::from("z-loader v0.6.3-119 · Pre-flight")), &v_zl.clone()));
-    c.check(&V::S(String::from("Pre-flight 标头 v0.6.3-119")), __ok, &V::N);
-    let __ok = (c.contains(&V::S(String::from("zloader companion start (v0.6.3-119")), &v_zl.clone()));
-    c.check(&V::S(String::from("内置 companion 标头 v0.6.3-119")), __ok, &V::N);
+    let __ok = (c.contains(&V::S(String::from("z-loader v0.6.4-129 · Pre-flight")), &v_zl.clone()));
+    c.check(&V::S(String::from("Pre-flight 标头 v0.6.4-129")), __ok, &V::N);
+    let __ok = (c.contains(&V::S(String::from("zloader companion start (v0.6.4-129")), &v_zl.clone()));
+    c.check(&V::S(String::from("内置 companion 标头 v0.6.4-129")), __ok, &V::N);
     let __ok = (!c.contains(&V::S(String::from("bin/zl_companion")), &v_names.clone()));
     c.check(&V::S(String::from("成品包不再包含独立 bin/zl_companion")), __ok, &V::N);
     let __ok = (c.contains(&V::B(Vec::from(&b"late-inject-ss"[..])), &v_zl.clone()));
@@ -143,7 +143,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     c.check(&V::S(String::from("new_jstring 用真实 JNIEnv* 调函数表（table = *env）")), __ok, &V::N);
     let __ok = (c.contains(&V::S(String::from("other_system_server_alive")), &v_lr_src.clone()));
     c.check(&V::S(String::from("uid==1000 扫描 /proc 补判 system_server")), __ok, &V::N);
-    let __ok = ((c.contains(&V::B(Vec::from(&b"use_uprobe.flag"[..])), &v_zl.clone()))) && ((c.contains(&V::B(Vec::from(&b"/dev/zloader-lsposed/use_uprobe.flag"[..])), &v_zl.clone()))) && ((c.contains(&V::B(Vec::from(&b"ZLOADER_VARDIR"[..])), &v_zl.clone())));
+    let __ok = ((c.contains(&V::B(Vec::from(&b"use_uprobe.flag"[..])), &v_zl.clone()))) && ((c.contains(&V::B(Vec::from(&b"/dev/.zloader/lsposed/use_uprobe.flag"[..])), &v_zl.clone()))) && ((c.contains(&V::B(Vec::from(&b"ZLOADER_VARDIR"[..])), &v_zl.clone())));
     c.check(&V::S(String::from("use_uprobe.flag 支持 ZLOADER_VARDIR 持久路径 + /dev 临时路径")), __ok, &V::N);
     let mut v_zy_src = c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("common/src/zygote.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))]);
     let __ok = ((c.contains(&V::S(String::from("SpecializeArgs::from(vals.as_mut_ptr());")), &v_br_src.clone()))) && ((!c.contains(&V::S(String::from("&mut vals[i] as *mut u64")), &v_br_src.clone())));
@@ -522,7 +522,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     let mut v_action_info = c.call("next", &[c.list_of_if(c.iter(&c.m(&v_z.clone(), "infolist", &[], &[])), |c: &Ctx, __t: V| -> bool { let v_i = __t.clone(); c.tb(&V::Bool((c.eq(&c.attr(&v_i.clone(), "filename"), &V::S(String::from("action.sh")))))) }, |c: &Ctx, __t: V| -> V { let v_i = __t.clone(); v_i.clone() }), V::N], &[]);
     let __ok = ((c.contains(&V::S(String::from("set_perm \"$MODPATH/action.sh\" 0 0 0755")), &v_cz.clone()))) && ((!c.is_(&v_action_info.clone(), &V::N))) && ((c.eq(&c.bitand(&c.rshift(&c.attr(&v_action_info.clone(), "external_attr"), &V::I(16)), &V::I(511)), &V::I(493))));
     c.check(&V::S(String::from("p10：customize.sh 补 action.sh 0755，zip 条目外部属性 0755")), __ok, &V::N);
-    let __ok = ((c.contains(&V::B(Vec::from(&b"/dev/zloader-lsposed"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh")))))) && ((c.contains(&V::B(Vec::from(&b"/debug_ramdisk/zloader-lsposed"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh")))))) && ((c.contains(&V::B(Vec::from(&b"runtime_state"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh")))))) && ((c.contains(&V::B(Vec::from(&b"circuit_open.state"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh"))))));
+    let __ok = ((c.contains(&V::B(Vec::from(&b"/dev/.zloader/lsposed"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh")))))) && ((c.contains(&V::B(Vec::from(&b"/debug_ramdisk/zloader-lsposed"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh")))))) && ((c.contains(&V::B(Vec::from(&b"runtime_state"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh")))))) && ((c.contains(&V::B(Vec::from(&b"circuit_open.state"[..])), &c.get(&c.g("new"), &V::S(String::from("action.sh"))))));
     c.check(&V::S(String::from("action.sh 读同一 runtime_state 并支持 clear")), __ok, &V::N);
     let __ok = ((c.contains(&V::B(Vec::from(&b"runtime_state"[..])), &c.get(&c.g("new"), &V::S(String::from("service.sh")))))) && ((c.contains(&V::B(Vec::from(&b"loader_mode"[..])), &c.get(&c.g("new"), &V::S(String::from("service.sh")))))) && ((c.contains(&V::B(Vec::from(&b"Circuit Open"[..])), &c.get(&c.g("new"), &V::S(String::from("service.sh"))))));
     c.check(&V::S(String::from("service.sh 的 module.prop 描述读 runtime_state")), __ok, &V::N);
@@ -532,7 +532,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     c.check(&V::S(String::from("runtime_state 字段完整（version/mode/loader_mode/circuit_open/scope_count/crash_count）")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("pub const CFG_OFF_MODS_BUF: usize = 72;")), &v_br_src.clone()))) && ((c.contains(&V::S(String::from("pub enabled_mods_buf: [u8; ZLB_BOOT_CFG_MODS_CAP]")), &v_br_src.clone())));
     c.check(&V::S(String::from("ZlbBootCfg 定长字段偏移已随 v0.3.0 自卸载字段后移到 72")), __ok, &V::N);
-    let __ok = ((c.contains(&V::S(String::from("ZLOADER_USE_SYSTEM_LINKER")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/dev/zloader-lsposed/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/debug_ramdisk/zloader-lsposed/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/data/adb/modules/zloader_core/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/data/adb/zloader-vector/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/data/adb/zloader-probe/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("ZLOADER_VARDIR")), &v_dlfcn_src.clone())));
+    let __ok = ((c.contains(&V::S(String::from("ZLOADER_USE_SYSTEM_LINKER")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/dev/.zloader/lsposed/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/debug_ramdisk/zloader-lsposed/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/data/adb/modules/zloader_core/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/data/adb/zloader-vector/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("/data/adb/zloader-probe/use_system_linker.flag")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("ZLOADER_VARDIR")), &v_dlfcn_src.clone())));
     c.check(&V::S(String::from("p14：dlfcn 强制系统 linker 应急开关与 loader 路径对齐（VARDIR/vector/probe/三处 flag）")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("default_uses_private_elf_loader")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("force_system_overrides_default")), &v_dlfcn_src.clone()))) && ((c.contains(&V::S(String::from("memfd_is_closed_immediately_after_drop")), &v_dlfcn_src.clone())));
     c.check(&V::S(String::from("p14：dlfcn 策略单测覆盖默认私有/强制系统，且保留 memfd 关闭单测")), __ok, &V::N);
@@ -681,8 +681,8 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     c.check(&V::S(String::from("v0.3.8 任务1：late-trace 只保留 system_server，普通 App 首次同步读")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("enabled_modules.list")), &v_monitor_src.clone()))) && ((c.contains(&V::S(String::from("enabled_path.clone()")), &v_monitor_src.clone())));
     c.check(&V::S(String::from("v0.2.6 热修：monitor 监控 enabled_modules.list")), __ok, &V::N);
-    let __ok = ((c.contains(&c.m(&c.join(&[V::S(String::from("version=")), V::S(c.fmt(&c.g("PKG_VER"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&c.m(&c.join(&[V::S(String::from("versionCode=")), V::S(c.fmt(&c.g("VCODE"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&V::S(String::from("crate::ZL_VERSION")), &v_monitor_src.clone()))) && ((c.contains(&V::S(String::from("v0.6.3-119")), &c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("loader/userspace/src/compat.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))])))) && ((c.contains(&V::S(String::from("v0.6.3-119")), &c.call("read_src_tree", &[V::S(String::from("companion/src"))], &[]))));
-    c.check(&V::S(String::from("v1.0：module.prop 版本=确定性 ver / versionCode，运行时前缀 v0.6.3-119 且无 hash 自引用")), __ok, &V::N);
+    let __ok = ((c.contains(&c.m(&c.join(&[V::S(String::from("version=")), V::S(c.fmt(&c.g("PKG_VER"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&c.m(&c.join(&[V::S(String::from("versionCode=")), V::S(c.fmt(&c.g("VCODE"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&V::S(String::from("crate::ZL_VERSION")), &v_monitor_src.clone()))) && ((c.contains(&V::S(String::from("v0.6.4-129")), &c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("loader/userspace/src/compat.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))])))) && ((c.contains(&V::S(String::from("v0.6.4-129")), &c.call("read_src_tree", &[V::S(String::from("companion/src"))], &[]))));
+    c.check(&V::S(String::from("v1.0：module.prop 版本=确定性 ver / versionCode，运行时前缀 v0.6.4-129 且无 hash 自引用")), __ok, &V::N);
     let mut v_zyg_src = c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("common/src/zygote.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))]);
     let mut v_ebpf_common_src = c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("loader/common/src/lib.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))]);
     let mut v_ebpf_src = c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("loader/ebpf/src/main.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))]);
@@ -744,7 +744,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     c.check(&V::S(String::from("v0.5.9：原生诊断透出 expand_external_scope 布尔字段")), __ok, &V::N);
     let __ok = crate::pack::webui_checks::newui_ok(c, "v0.3.0 C：WebUI 导出诊断包入口与 DIAG_OK 解析").unwrap_or_else(|| ((c.contains(&V::S(String::from("btn-export-diag")), &v_web.clone()))) && ((c.contains(&V::S(String::from("export_diag.sh")), &v_web.clone()))) && ((c.contains(&V::S(String::from("DIAG_OK|")), &v_web.clone()))) && ((c.contains(&V::S(String::from("diagExported")), &v_web.clone()))) && ((c.contains(&V::S(String::from("diagExportFail")), &v_web.clone()))));
     c.check(&V::S(String::from("v0.3.0 C：WebUI 导出诊断包入口与 DIAG_OK 解析")), __ok, &V::N);
-    let __ok = ((c.contains(&c.m(&c.join(&[V::S(String::from("version=")), V::S(c.fmt(&c.g("PKG_VER"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&c.m(&c.join(&[V::S(String::from("versionCode=")), V::S(c.fmt(&c.g("VCODE"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&V::S(String::from("crate::ZL_VERSION")), &v_monitor_src.clone()))) && ((c.contains(&V::S(String::from("v0.6.3-119")), &c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("loader/userspace/src/compat.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))])))) && ((c.contains(&V::S(String::from("v0.6.3-119")), &c.call("read_src_tree", &[V::S(String::from("companion/src"))], &[]))));
+    let __ok = ((c.contains(&c.m(&c.join(&[V::S(String::from("version=")), V::S(c.fmt(&c.g("PKG_VER"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&c.m(&c.join(&[V::S(String::from("versionCode=")), V::S(c.fmt(&c.g("VCODE"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&V::S(String::from("crate::ZL_VERSION")), &v_monitor_src.clone()))) && ((c.contains(&V::S(String::from("v0.6.4-129")), &c.open_read(&[c.call("os.path.join", &[c.g("RUST"), V::S(String::from("loader/userspace/src/compat.rs"))], &[])], &[("encoding", V::S(String::from("utf-8")))])))) && ((c.contains(&V::S(String::from("v0.6.4-129")), &c.call("read_src_tree", &[V::S(String::from("companion/src"))], &[]))));
     c.check(&V::S(String::from("v1.0：版本统一为确定性 ver / versionCode，二进制不内嵌 hash")), __ok, &V::N);
     let __ok = crate::pack::webui_checks::newui_ok(c, "v0.3.0 D：WebUI 版本串与四语言终版文案").unwrap_or_else(|| ((c.ge(&c.m(&v_web.clone(), "count", &[c.g("VER")], &[]), &V::I(5)))) && (c.all_of(c.iter(&V::L(vec![V::S(String::from("scopeReadonlyHint")), V::S(String::from("scopeSyncTitle")), V::S(String::from("expandExternal")), V::S(String::from("syncScope")), V::S(String::from("diagExport")), V::S(String::from("scopeUid"))])), |c: &Ctx, __t: V| -> bool { let v_x = __t.clone(); (c.contains(&v_x.clone(), &v_web.clone())) })) && ((c.ge(&c.m(&v_web.clone(), "count", &[V::S(String::from("zh-CN"))], &[]), &V::I(1)))) && ((c.ge(&c.m(&v_web.clone(), "count", &[V::S(String::from("zh-TW"))], &[]), &V::I(1)))) && ((c.ge(&c.m(&v_web.clone(), "count", &[V::S(String::from("\"en\""))], &[]), &V::I(1)))) && ((c.ge(&c.m(&v_web.clone(), "count", &[V::S(String::from("\"ja\""))], &[]), &V::I(1)))));
     c.check(&V::S(String::from("v0.3.0 D：WebUI 版本串与四语言终版文案")), __ok, &V::N);
@@ -842,8 +842,8 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     c.check(&V::S(String::from("v0.3.0 observability：boot cfg 落盘日志同时记录模块 ID 摘要")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("fn process_has_library")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("already loaded, skip")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("fn wait_syscall_stop")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("write_boot_cfg(")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("ptrace::detach(tracee.pid, None)")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("system_server")), &v_ldr_src.clone())));
     c.check(&V::S(String::from("v0.3.0 late-inject：reinject 先判 maps 已加载，再写 boot cfg 并带 timeout/detach")), __ok, &V::N);
-    let __ok = ((c.contains(&V::S(String::from("fn companion_broker_path_in")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("companion_broker_path_in(crate::monitor::state_dir())")), &v_ldr_src.clone()))) && ((!c.contains(&V::S(String::from("const BROKER_SOCK: &str = \"/data/adb/zloader-vector/companion_broker.sock\"")), &v_ldr_src.clone())));
-    c.check(&V::S(String::from("v0.3.0 late-inject：companion broker 优先跟随 ZLOADER_VARDIR")), __ok, &V::N);
+    let __ok = ((c.contains(&V::S(String::from("fn companion_broker_path_in")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("companion_broker_path_in(crate::monitor::state_dir())")), &v_ldr_src.clone()))) && ((c.contains(&V::S(String::from("common::sock::COMPANION_BROKER_SOCK")), &v_ldr_src.clone()))) && ((!c.contains(&V::S(String::from("/data/adb/zloader-vector/companion_broker.sock")), &v_ldr_src.clone())));
+    c.check(&V::S(String::from("v0.6.4-129 P1：companion broker 客户端改绑中性短名 /dev/.d/b")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("for _vp in \"$_vpd/zygisk/arm64-v8a.so\" \"$_vpd/lib/arm64-v8a/libzygisk.so\"")), &v_common_txt.clone()))) && ((c.contains(&V::S(String::from("for _vp in \"$_vpd/zygisk/armeabi-v7a.so\" \"$_vpd/lib/armeabi-v7a/libzygisk.so\"")), &v_common_txt.clone())));
     c.check(&V::S(String::from("v0.3.0 temp-root：载荷探测 zygisk/<abi>.so 优先于 lib/<abi>/libzygisk.so")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("MIRROR_DIR/modules32")), &v_sa.clone()))) && ((c.contains(&V::S(String::from("enabled_modules.list seeded")), &v_sa.clone()))) && ((c.contains(&V::S(String::from("SCOPE_SRC=\"$VARDIR/scopes\"")), &v_sa.clone()))) && ((c.contains(&V::S(String::from("SCOPE_DST=\"$MIRROR_DIR/scopes\"")), &v_sa.clone()))) && ((c.contains(&V::S(String::from("ZLOADER_VARDIR=\"$VARDIR\" \"$MODDIR/bin/zl_scope_sync\"")), &v_sa.clone())));
@@ -930,7 +930,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     c.check(&V::S(String::from("v0.3.9 任务2：api_get_flags 恢复官方语义，普通进程返回 0")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("let gids = new_int_array_from(env, &current_process_groups());")), &v_bridge_src.clone()))) && ((c.contains(&V::S(String::from("vals[3] = gids as u64;")), &v_bridge_src.clone()))) && ((c.contains(&V::S(String::from("let mut attr = BpfMapBatchAttr")), &v_monitor_src_v038.clone()))) && ((c.contains(&V::S(String::from("&mut attr as *mut BpfMapBatchAttr")), &v_monitor_src_v038.clone())));
     c.check(&V::S(String::from("v0.3.9 任务3：setcontext gids 三路径对齐 + BpfMapBatchAttr 可变回写")), __ok, &V::N);
-    let __ok = ((!c.contains(&V::S(String::from("bin/zl_companion")), &v_names.clone()))) && ((c.contains(&V::S(String::from("zloader companion start (v0.6.3-119")), &v_zl.clone()))) && ((!c.contains(&V::B(Vec::from(&b"zl_companion start ("[..])), &v_zl.clone())));
+    let __ok = ((!c.contains(&V::S(String::from("bin/zl_companion")), &v_names.clone()))) && ((c.contains(&V::S(String::from("zloader companion start (v0.6.4-129")), &v_zl.clone()))) && ((!c.contains(&V::B(Vec::from(&b"zl_companion start ("[..])), &v_zl.clone())));
     c.check(&V::S(String::from("v0.3.2：成品包无独立 bin/zl_companion，zloader 内含 companion 标头")), __ok, &V::N);
     let __ok = ((c.contains(&c.m(&c.join(&[V::S(String::from("version=")), V::S(c.fmt(&c.g("PKG_VER"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop")))))) && ((c.contains(&c.m(&c.join(&[V::S(String::from("versionCode=")), V::S(c.fmt(&c.g("VCODE"), None))]), "encode", &[], &[]), &c.get(&c.g("new"), &V::S(String::from("module.prop"))))));
     c.check(&V::S(String::from("v0.3.8：module.prop 版本 v0.3.8 / 308")), __ok, &V::N);
@@ -1253,10 +1253,10 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     c.check(&V::S(String::from("R2-M2：filter 不再常驻 io-scope 线程")), __ok, &V::N);
     let __ok = c.all_of(c.iter(&V::L(vec![V::S(String::from("io-spawn")), V::S(String::from("io-broker")), V::S(String::from("io-legacy")), V::S(String::from("io-helper")), V::S(String::from("io-mod")), V::S(String::from("io-wait")), V::S(String::from("io-reap")), V::S(String::from("io-fd")), V::S(String::from("io-client"))])), |c: &Ctx, __t: V| -> bool { let v_x = __t.clone(); (c.contains(&v_x.clone(), &c.add(&c.add(&c.add(&v__we2.clone(), &v__wk2.clone()), &v__cb2.clone()), &v__um2.clone()))) });
     c.check(&V::S(String::from("R2-M2：线程名源码与运行时一致")), __ok, &V::N);
-    let __ok = ((c.contains(&V::S(String::from("fn ensure_scope_dir")), &v__eng.clone()))) && ((c.contains(&V::S(String::from("0o755")), &v__eng.clone()))) && ((c.contains(&V::S(String::from("libc::chown")), &v__eng.clone()))) && ((c.contains(&V::S(String::from("ensure_scope_dir(parent)")), &v__eng.clone())));
-    c.check(&V::S(String::from("R2-M3：scope.sock 父目录强制执行 0755 root:root")), __ok, &V::N);
-    let __ok = ((c.contains(&V::S(String::from("umask 022")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("umask 022")), &v__reload2.clone()))) && ((c.contains(&V::S(String::from("umask 022")), &v__sa2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$_d\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$d\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$MOD32\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$MODDIRS\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$_d\"")), &v__reload2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$MIRROR_DIR\"")), &v__sa2.clone())));
-    c.check(&V::S(String::from("R2-M3：壳层早启动统一 umask 022 且 lsp 目录显式 chmod 0755")), __ok, &V::N);
+    let __ok = ((c.contains(&V::S(String::from("fn ensure_scope_dir")), &v__eng.clone()))) && ((c.contains(&V::S(String::from("0o711")), &v__eng.clone()))) && ((c.contains(&V::S(String::from("system_file")), &v__eng.clone()))) && ((c.contains(&V::S(String::from("libc::chown")), &v__eng.clone()))) && ((c.contains(&V::S(String::from("ensure_scope_dir(parent)")), &v__eng.clone())));
+    c.check(&V::S(String::from("v0.6.4-129 P0：scope 目录加固为 /dev/.zloader(0711) + lsposed(0711) + system_file")), __ok, &V::N);
+    let __ok = ((c.contains(&V::S(String::from("umask 022")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("umask 022")), &v__reload2.clone()))) && ((c.contains(&V::S(String::from("umask 022")), &v__sa2.clone()))) && ((c.contains(&V::S(String::from("zl_secure_lspdir \"$_d\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("zl_secure_lspdir \"$d\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$MOD32\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("chmod 0755 \"$MODDIRS\"")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("zl_secure_lspdir \"$_d\"")), &v__reload2.clone()))) && ((c.contains(&V::S(String::from("zl_secure_lspdir \"$MIRROR_DIR\"")), &v__sa2.clone())));
+    c.check(&V::S(String::from("v0.6.4-129 P0：壳层早启动统一 umask 022 且 lsp 目录走 zl_secure_lspdir(0711, 1000:0)")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("zloader_all_pids()")), &v__common2.clone()))) && ((c.contains(&V::S(String::from("zloader_pid_ok()")), &v__common2.clone()))) && ((c.contains(&V::S(String::from("*/zloader")), &v__common2.clone()))) && ((c.contains(&V::S(String::from("root_pids 'zloader'")), &v__common2.clone())));
     c.check(&V::S(String::from("R2-M4：common_lib 提供 zloader_all_pids 统一识别")), __ok, &V::N);
     let __ok = ((c.contains(&V::S(String::from("zloader_all_pids")), &v__pfd2.clone()))) && ((c.contains(&V::S(String::from("zloader_all_pids")), &v__reload2.clone()))) && ((c.contains(&V::S(String::from("zloader_all_pids")), &v__svc2.clone()))) && ((!c.contains(&V::S(String::from("root_pids '[b]in/zloader'")), &v__pfd2.clone()))) && ((!c.contains(&V::S(String::from("root_pids '[b]in/zloader'")), &v__reload2.clone()))) && ((!c.contains(&V::S(String::from("root_pid_from '[b]in/zloader'")), &v__svc2.clone())));
@@ -1694,7 +1694,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r6_webjson_src.contains("\\\"ksuProtocol\\\":{ksu_protocol_json}");
     c.check(&V::S(String::from("r6 P1-1：WebUI 顶部卡片显示兼容层 API 文案、引擎卡片三列居中，刷新链路透传 ksuProtocol 保证 unavailable 四语言渲染")), r6_web_ok, &V::N);
 
-    // --- v0.6.3-119 收口修复：P0-1 / P0-2 / P0-3 / P0-4 防回归门禁 ---
+    // --- v0.6.4-123 收口修复：P0-1 / P0-2 / P0-3 / P0-4 防回归门禁 ---
     let r7_module_root = c.module.clone();
     let r7_rust_root = c.rust.clone();
     let r7_ksu_src = std::fs::read_to_string(format!("{}/loader/userspace/src/ksu_bridge.rs", r7_rust_root.clone())).unwrap_or_default();
@@ -1747,7 +1747,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r7_soft_src.contains("setsid sh -c 'sleep 0.3; setprop ctl.restart zygote'")
         && r7_soft_src.contains("nohup sh -c 'sleep 0.3; setprop ctl.restart zygote'")
         && r7_core_lines > 0 && r7_core_lines <= 1650;
-    c.check(&V::S(String::from("v0.6.3-119 P0-1/P0-2：全部 shell 禁用 pid_max/ns_last_pid；soft_reboot_prep 入口 mkdir 互斥锁+陈旧锁清理+trap 释放，setsid/nohup 脱离会话拉起 service.sh，保留官方 emulated-soft-reboot.sh+5s 存活轮询与 ctl.restart zygote 脱离触发，五脚本 <=1650")), r7_soft_ok, &V::S(format!("lines={r7_core_lines} bad={}", r7_pm_bad.join(","))));
+    c.check(&V::S(String::from("v0.6.4-123 P0-1/P0-2：全部 shell 禁用 pid_max/ns_last_pid；soft_reboot_prep 入口 mkdir 互斥锁+陈旧锁清理+trap 释放，setsid/nohup 脱离会话拉起 service.sh，保留官方 emulated-soft-reboot.sh+5s 存活轮询与 ctl.restart zygote 脱离触发，五脚本 <=1650")), r7_soft_ok, &V::S(format!("lines={r7_core_lines} bad={}", r7_pm_bad.join(","))));
 
     let r7_ksu_ok = r7_ksu_src.contains("KSU_IOCTL_GET_INFO_16: c_ulong = 0x8010_4B02")
         && r7_ksu_src.contains("KSU_IOCTL_GET_INFO_12: c_ulong = 0x800C_4B02")
@@ -1799,12 +1799,12 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r7_html.matches("custom_entry_badge:").count() == 4
         && r7_html.contains("buildCustomRowsHtml(customEntries)")
         && r7_html.contains("(filtered.length + getFilteredCustomEntries().length)");
-    c.check(&V::S(String::from("v0.6.3-119 P0-2/P0-3：WebUI 概览内核协议拆分主值 IOCTL/PRCTL + 副标题 v版本 · 守护 PID 单行排版，AUTO 保持大写；工具页软重启系统四语言键完整，保留作用域 uid:1000 等价与虚拟条目")), r7_web_ok, &V::N);
+    c.check(&V::S(String::from("v0.6.4-123 P0-2/P0-3：WebUI 概览内核协议拆分主值 IOCTL/PRCTL + 副标题 v版本 · 守护 PID 单行排版，AUTO 保持大写；工具页软重启系统四语言键完整，保留作用域 uid:1000 等价与虚拟条目")), r7_web_ok, &V::N);
 
     let r7_ver_parts: Vec<&str> = c.ver.split('-').collect();
     let r7_ver_regex_ok = r7_ver_parts.len() == 4
-        && r7_ver_parts[0] == "v0.6.3"
-        && r7_ver_parts[1] == "119"
+        && r7_ver_parts[0] == "v0.6.4"
+        && r7_ver_parts[1] == "129"
         && r7_ver_parts[2].len() == 5
         && r7_ver_parts[2].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         && (r7_ver_parts[3] == "debug" || r7_ver_parts[3] == "release");
@@ -1815,11 +1815,11 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
     let r7_want_suffix = if c.variant == "debug" { "debug" } else { "release" };
     let r7_prop_manifest = if r7_want_suffix == "debug" { "update-debug.json" } else { "update.json" };
     let r7_version_ok = r7_ver_regex_ok
-        && r7_vcode_num == Some(603)
-        && r7_vcode_num.map(|v| v <= 603).unwrap_or(false)
-        && c.ver == "v0.6.3-119-".to_string() + r7_ver_parts.get(2).copied().unwrap_or("") + "-" + r7_want_suffix
+        && r7_vcode_num == Some(604)
+        && r7_vcode_num.map(|v| v <= 604).unwrap_or(false)
+        && c.ver == "v0.6.4-129-".to_string() + r7_ver_parts.get(2).copied().unwrap_or("") + "-" + r7_want_suffix
         && r7_src_prop.contains(&format!("version={}", c.ver))
-        && r7_src_prop.contains("versionCode=603")
+        && r7_src_prop.contains("versionCode=604")
         && r7_src_prop.contains(&format!("updateJson=https://raw.githubusercontent.com/wangxin3531/ZLoader-Vega/main/{r7_prop_manifest}"))
         && r7_src_upd.contains(&format!("\"version\": \"{}\"", c.ver))
         && r7_src_updd.contains(&format!("\"version\": \"{}\"", c.ver))
@@ -1828,11 +1828,11 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r7_pack_src.contains("variant.to_ascii_lowercase()")
         && !r7_pack_src.contains("variant.to_ascii_uppercase()")
         && r7_pack_src.contains("inject_workspace_metadata(&src_root, &ver, &vcode)")
-        && r7_html.contains(&format!("version: window.ZLOADER_MOCK_VERSION || 'v0.6.3-119-00000-{r7_want_suffix}'"))
-        && std::fs::read_to_string(format!("{}/loader/userspace/src/main.rs", r7_rust_root)).unwrap_or_default().contains(&format!("ZL_VERSION: &str = \"v0.6.3-119-00000-{r7_want_suffix}\""));
-    c.check(&V::S(format!("v0.6.3-119 R0-4：版本串严格匹配 v0.6.3-119-<5位小写hex>-(debug|release)，versionCode=603<=603，module.prop updateJson 随变体指向正式/调试清单，元数据/包名/WebUI mock 自动注入且后缀保持小写 (variant={r7_want_suffix})")), r7_version_ok, &V::S(format!("ver={} vcode={}", c.ver, c.vcode)));
+        && r7_html.contains(&format!("version: window.ZLOADER_MOCK_VERSION || 'v0.6.4-129-00000-{r7_want_suffix}'"))
+        && std::fs::read_to_string(format!("{}/loader/userspace/src/main.rs", r7_rust_root)).unwrap_or_default().contains(&format!("ZL_VERSION: &str = \"v0.6.4-129-00000-{r7_want_suffix}\""));
+    c.check(&V::S(format!("v0.6.4-129 R0-4：版本串严格匹配 v0.6.4-129-<5位小写hex>-(debug|release)，versionCode=604<=604，module.prop updateJson 随变体指向正式/调试清单，元数据/包名/WebUI mock 自动注入且后缀保持小写 (variant={r7_want_suffix})")), r7_version_ok, &V::S(format!("ver={} vcode={}", c.ver, c.vcode)));
 
-    // --- v0.6.3-119 新功能防回归：P0-1 ksud 委派 / P0-2 硬超时 / P0-3 交互 / P1-1 潜伏故障 ---
+    // --- v0.6.4-123 新功能防回归：P0-1 ksud 委派 / P0-2 硬超时 / P0-3 交互 / P1-1 潜伏故障 ---
     let r8_handlers = std::fs::read_to_string(format!("{}/loader/userspace/src/loader/handlers.rs", r7_rust_root.clone())).unwrap_or_default();
     let r8_tracee = std::fs::read_to_string(format!("{}/loader/userspace/src/loader/tracee.rs", r7_rust_root.clone())).unwrap_or_default();
     let r8_remote = std::fs::read_to_string(format!("{}/loader/userspace/src/loader/remote_call.rs", r7_rust_root.clone())).unwrap_or_default();
@@ -1849,7 +1849,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r8_remote.contains("fn call_timeout(")
         && r8_remote.contains("fn call_ex_timeout(")
         && r8_remote.contains("tracee.call_timeout(&regs, func, &real_args, return_addr, timeout)?");
-    c.check(&V::S(String::from("v0.6.3-119 P0-2：handlers spec_fn 3s 硬超时并打印 pid/pkg/server 告警，失败路径恢复寄存器+detach+SIGCONT；tracee 支持 WNOHANG deadline 与超时停点，remote_call 提供 call_timeout/call_ex_timeout")), r8_handlers_ok, &V::N);
+    c.check(&V::S(String::from("v0.6.4-123 P0-2：handlers spec_fn 3s 硬超时并打印 pid/pkg/server 告警，失败路径恢复寄存器+detach+SIGCONT；tracee 支持 WNOHANG deadline 与超时停点，remote_call 提供 call_timeout/call_ex_timeout")), r8_handlers_ok, &V::N);
 
     let r8_broker = std::fs::read_to_string(format!("{}/companion/src/broker.rs", r7_rust_root.clone())).unwrap_or_default();
     let r8_proto = std::fs::read_to_string(format!("{}/companion/src/protocol.rs", r7_rust_root.clone())).unwrap_or_default();
@@ -1864,7 +1864,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r8_proto.contains("log_debug(&format!(\"fd={fd} 已被载荷关闭或编号已被复用，跳过 close\"))")
         && !r8_proto.contains("log(&format!(\"fd={fd} 已被载荷关闭或编号已被复用，跳过 close\"))")
         && r8_rot.contains("\"companion.log\"");
-    c.check(&V::S(String::from("v0.6.3-119 P0-2/P1-1：pair_fd 收发均设 3s 有限超时并超时告警+inode 校验关闭；close skip 日志降为 log_debug；companion.log 纳入轮转上限")), r8_broker_ok, &V::N);
+    c.check(&V::S(String::from("v0.6.4-123 P0-2/P1-1：pair_fd 收发均设 3s 有限超时并超时告警+inode 校验关闭；close skip 日志降为 log_debug；companion.log 纳入轮转上限")), r8_broker_ok, &V::N);
 
     let r8_web_ok = r7_html.contains("function tryHaptic(ms)")
         && r7_html.contains("navigator && typeof navigator.vibrate === 'function'")
@@ -1896,7 +1896,7 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r7_html.contains(".zv-tabs-wrap{bottom:calc(10px + env(safe-area-inset-bottom));padding:0 14px}")
         && r7_html.contains(".zv-tab{height:54px;min-height:54px")
         && r7_html.contains("@media (max-width:380px)");
-    c.check(&V::S(String::from("v0.6.3-119 P0-3：WebUI 按压缩放/0.12s 过渡与触觉反馈、异步按钮 disabled+spinner+执行中防连点、成功失败超时三态 Toast 2.2s、软重启弹窗动态引擎标签、主副标题 ellipsis 与窄屏/底部安全区导航")), r8_web_ok, &V::N);
+    c.check(&V::S(String::from("v0.6.4-123 P0-3：WebUI 按压缩放/0.12s 过渡与触觉反馈、异步按钮 disabled+spinner+执行中防连点、成功失败超时三态 Toast 2.2s、软重启弹窗动态引擎标签、主副标题 ellipsis 与窄屏/底部安全区导航")), r8_web_ok, &V::N);
 
     let r8_scope = std::fs::read_to_string(format!("{}/bin/on_scope_change.sh", r7_module_root.clone())).unwrap_or_default();
     let r8_service = std::fs::read_to_string(format!("{}/service.sh", r7_module_root.clone())).unwrap_or_default();
@@ -1912,22 +1912,22 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && r8_service.contains("\"$_czp\" -lt 4000")
         && r8_service.find("cold_zygote.done").unwrap_or(usize::MAX) < r8_service.find("if [ ! -e \"$VARDIR/boot_reloaded\" ]").unwrap_or(0)
         && r8_postfs.contains("rm -f \"$VARDIR/cold_zygote.pid\" \"$VARDIR/cold_zygote.done\"");
-    c.check(&V::S(String::from("v0.6.3-119 R0-2/P1-1：on_scope_change 保留 mkdir 互斥锁并改为 1s 防抖，显式忽略 -shm/-journal；post-fs-data 重置冷启动标记，service.sh 在 boot_reloaded 之外按 zygote64 PID<4000 每轮开机只写一次 cold_zygote.pid 快照")), r8_p1_ok, &V::N);
+    c.check(&V::S(String::from("v0.6.4-123 R0-2/P1-1：on_scope_change 保留 mkdir 互斥锁并改为 1s 防抖，显式忽略 -shm/-journal；post-fs-data 重置冷启动标记，service.sh 在 boot_reloaded 之外按 zygote64 PID<4000 每轮开机只写一次 cold_zygote.pid 快照")), r8_p1_ok, &V::N);
 
     let r9_log_ok = r7_soft_src.contains("log \"- detected native ksud soft-reboot; delegating to FinaSU engine\"")
         && !r7_soft_src.contains("log \"detected native ksud soft-reboot");
-    c.check(&V::S(String::from("v0.6.3-119 R0-2：soft_reboot_prep 委派日志统一带 '-' 前缀，与既有 log '-' 格式一致")), r9_log_ok, &V::N);
+    c.check(&V::S(String::from("v0.6.4-123 R0-2：soft_reboot_prep 委派日志统一带 '-' 前缀，与既有 log '-' 格式一致")), r9_log_ok, &V::N);
 
     let r9_release_ok = r7_want_suffix != "release"
         || (r7_src_prop.contains("updateJson=https://raw.githubusercontent.com/wangxin3531/ZLoader-Vega/main/update.json")
-            && r7_html.contains(&format!("version: window.ZLOADER_MOCK_VERSION || 'v0.6.3-119-00000-{r7_want_suffix}'"))
+            && r7_html.contains(&format!("version: window.ZLOADER_MOCK_VERSION || 'v0.6.4-129-00000-{r7_want_suffix}'"))
             && !r7_html.contains("v0.6.2")
             && !r7_soft_src.contains("v0.6.2"));
-    c.check(&V::S(String::from("v0.6.3-119 R0-4：release 封版 module.prop 指向 update.json、WebUI mock 占位为 v0.6.3-119-00000-release，且模块脚本/HTML 无 113 旧版残留")), r9_release_ok, &V::S(format!("suffix={r7_want_suffix}")));
+    c.check(&V::S(String::from("v0.6.4-129 R0-4：release 封版 module.prop 指向 update.json、WebUI mock 占位为 v0.6.4-129-00000-release，且模块脚本/HTML 无 113 旧版残留")), r9_release_ok, &V::S(format!("suffix={r7_want_suffix}")));
 
     let mitnc_ok = mitnc_gate_ok(c);
     c.check(
-        &V::S(String::from("v0.6.3-119 协议门禁：根 LICENSE 仅含 MITNC (MIT + Not Claude)，自研 Cargo/README/WebUI/成品包无旧协议残留，third_party/aya 原样隔离")),
+        &V::S(String::from("v0.6.4-123 协议门禁：根 LICENSE 仅含 MITNC (MIT + Not Claude)，自研 Cargo/README/WebUI/成品包无旧协议残留，third_party/aya 原样隔离")),
         mitnc_ok,
         &V::N,
     );
@@ -1949,13 +1949,247 @@ pub fn run(c: &mut Ctx) -> Result<(), String> {
         && dbg119_audit.contains("report_debugfs_peer_gap")
         && dbg119_main.contains("umount::isolate_nonstd_debugfs_propagation")
         && dbg119_mon.contains("umount::isolate_nonstd_debugfs_propagation")
-        && dbg119_mon.contains("Duration::from_secs(15)")
+        && !dbg119_mon.contains("Duration::from_secs(15)")
+        && dbg119_mon.contains("isolate_debugfs_on_event(\"zygote_started\")")
+        && dbg119_mon.contains("isolate_debugfs_on_event(\"require_inject\")")
+        && dbg119_mon.contains("isolate_debugfs_on_event(\"require_inject_tp\")")
+        && dbg119_mon.contains("isolate_debugfs_on_event(\"native_exec\")")
+        && dbg119_mon.contains("isolate_debugfs_on_event(\"soft_reload\")")
         && r7_html.contains("peer_group_mid")
         && r7_html.contains("diag_peer_hint")
         && r7_html.matches("diag_peer_hint:").count() == 4;
     c.check(
-        &V::S(String::from("v0.6.3-119 模块A：非标 /dev/* debugfs 的 shared:<N> 自动 MS_PRIVATE（init + zygote 命名空间，启动与 15s 巡检），peer_group_mid 自检写入 compat/self-audit 事件，WebUI 四语言诊断提示")),
+        &V::S(String::from("v0.6.4-123 模块A：非标 /dev/* debugfs 的 shared:<N> 自动 MS_PRIVATE（init + zygote 命名空间，启动 + 事件驱动巡检），peer_group_mid 自检写入 compat/self-audit 事件，WebUI 四语言诊断提示")),
         dbg119_ok,
+        &V::N,
+    );
+
+    // --- v0.6.4-123：四条演进线全量收口门禁 ---
+    let ev1_fexit = std::fs::read_to_string(format!("{}/loader/userspace/src/monitor/fexit.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev1_hot = std::fs::read_to_string(format!("{}/loader/userspace/src/monitor/hotreload.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev1_main = std::fs::read_to_string(format!("{}/loader/userspace/src/main.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev1_ok = ev1_fexit.contains("fn isolate_debugfs_on_event")
+        && ev1_fexit.contains("isolate_debugfs_on_event(\"zygote_started\")")
+        && ev1_fexit.contains("isolate_debugfs_on_event(\"require_inject\")")
+        && ev1_fexit.contains("isolate_debugfs_on_event(\"require_inject_tp\")")
+        && ev1_fexit.contains("isolate_debugfs_on_event(\"native_exec\")")
+        && ev1_fexit.contains("isolate_debugfs_on_event(\"soft_reload\")")
+        && !ev1_fexit.contains("Duration::from_secs(15)")
+        && ev1_hot.contains("fn hotreload_watch_dirs")
+        && ev1_hot.contains("IN_MOVED_TO")
+        && ev1_hot.contains("IN_CLOSE_WRITE")
+        && ev1_hot.contains("IN_DELETE")
+        && ev1_hot.contains("parent")
+        && ev1_main.contains("umount::isolate_nonstd_debugfs_propagation");
+    c.check(
+        &V::S(String::from("v0.6.4-123 演进线1：单事件循环零周期空醒（移除 15s debugfs 轮询，改为 zygote/注入/NativeExec/热重载事件驱动）+ inotify 父目录 TOMBSTONE/原子 rename 监听 + 启动巡检")),
+        ev1_ok,
+        &V::N,
+    );
+
+    let ev2_filter = std::fs::read_to_string(format!("{}/loader/userspace/src/filter.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev2_memfd = std::fs::read_to_string(format!("{}/common/src/memfd.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev2_linker = std::fs::read_to_string(format!("{}/loader/userspace/src/loader/linker.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev2_ok = ev2_filter.contains("pub fn zloader_should_inject")
+        && ev2_filter.contains("pub fn is_isolated_or_app_zygote")
+        && ev2_filter.contains("FIRST_ISOLATED_UID")
+        && ev2_filter.contains("FIRST_APP_ZYGOTE_ISOLATED_UID")
+        && ev2_filter.contains("99_000")
+        && ev2_filter.contains("90_000")
+        && ev2_filter.contains("uid < 10_000")
+        && ev2_filter.contains("zloader_should_inject(uid, pkg_text)")
+        && ev2_filter.contains("isolated_and_app_zygote_uid_ranges_are_zero_contact")
+        && ev2_memfd.contains("MEMFD_NAME: &str = \"\"")
+        && ev2_memfd.contains("MEMFD_NAME_C: &[u8] = b\"\\0\"")
+        && !ev2_memfd.contains("memfd:zloader")
+        && ev2_linker.contains("close_addr")
+        && ev2_linker.contains("munmap");
+    c.check(
+        &V::S(String::from("v0.6.4-123 演进线2：isolated/app_zygote UID 90000..99999 与 uid<10000 零接触过滤（mmap/memfd/ptrace 之前），memfd 空名并映射后 close，VMA 名称不含 zloader/zygisk/inject")),
+        ev2_ok,
+        &V::N,
+    );
+
+    let ev3_env = std::fs::read_to_string(format!("{}/bin/env_detect.sh", c.module)).unwrap_or_default();
+    let ev3_compat = std::fs::read_to_string(format!("{}/loader/userspace/src/compat.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev3_audit = std::fs::read_to_string(format!("{}/loader/userspace/src/self_audit.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev3_webui = std::fs::read_to_string(format!("{}/loader/userspace/src/webui_json.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev3_ok = ev3_env.contains("probe_runtime_env")
+        && ev3_env.contains("audit_sepolicy_clean")
+        && ev3_env.contains("\"root_mode\"")
+        && ev3_env.contains("\"compat_tier\"")
+        && ev3_env.contains("\"support_32\"")
+        && ev3_env.contains("lsmod")
+        && ev3_env.contains("gki-5.x")
+        && ev3_env.contains("gki-6.x")
+        && ev3_env.contains("fallback")
+        && ev3_env.contains("ro.product.cpu.abilist32")
+        && ev3_compat.contains("pub fn kernel_compat_tier")
+        && ev3_compat.contains("compat_tier_fallback")
+        && ev3_compat.contains("compat tier   : {compat_tier}")
+        && ev3_audit.contains("sepolicy_rules=0 (PASS)")
+        && ev3_audit.contains("sepolicy_summary")
+        && ev3_webui.contains("sepolicyActiveRules");
+    c.check(
+        &V::S(String::from("v0.6.4-123 演进线3：内核 KMI/Root 形态/32 位探测矩阵（probe_runtime_env）+ 老内核 fallback 安全降级 + self-audit sepolicy_rules=0 (PASS) + WebUI health sepolicyActiveRules 数据源")),
+        ev3_ok,
+        &V::N,
+    );
+
+    let ev4_ok = crate::pack::webui_checks::newui_ok(c, "v0.6.4-123 WebUI 四主题 Fluent/Glasmio/Material/MIUIX + 自定义下拉 + 健康自检卡").unwrap_or(false)
+        && r7_html.contains("data-ui=\"fluent\"")
+        && r7_html.contains("data-ui=\"glasmio\"")
+        && r7_html.contains("data-ui=\"material\"")
+        && r7_html.contains("data-ui=\"miuix\"")
+        && r7_html.contains("--bg:#f5f5f5")
+        && r7_html.contains("--bg:#fdfbff")
+        && r7_html.contains("--bg:#f7f7f7")
+        && r7_html.contains("--theme-blur:none")
+        && r7_html.contains("id=\"themeDropdown\"")
+        && r7_html.contains("id=\"themeDropdownMenu\"")
+        && r7_html.contains("data-act=\"ui-theme\"")
+        && r7_html.contains("data-value=\"miuix\"")
+        && r7_html.contains("savePref('zl.ui'")
+        && r7_html.contains("id=\"healthCard\"")
+        && r7_html.contains("id=\"healthSummary\"")
+        && r7_html.contains("health-badge")
+        && r7_html.contains("st_ui_style")
+        && r7_html.matches("st_ui_style:").count() == 4
+        && r7_html.matches("health_title:").count() == 4
+        && !r7_html.contains("<select")
+        && !r7_html.contains("onclick=")
+        && !r7_html.contains("onchange=")
+        && !r7_html.contains("data-preset");
+    c.check(
+        &V::S(String::from("v0.6.4-123 演进线4：WebUI 四主题（Fluent 默认浅色 / Glasmio / Material / MIUIX）CSS 变量切换 + 自定义下拉持久化 + 健康自检卡（运行/后端/模块/策略）+ 四语言词典齐备 + 无原生 select/内联事件")),
+        ev4_ok,
+        &V::N,
+    );
+
+    // --- v0.6.4-129：回退 126 严格符号解析/无回退 + 完整保留 P1 路径与 native ZN ---
+    let ev127_lr = std::fs::read_to_string(format!("{}/loader/userspace/src/loader/linker.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_dlfcn = std::fs::read_to_string(format!("{}/crates/zld-zygisk-core/src/dlfcn.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_sym = std::fs::read_to_string(format!("{}/crates/zld-zygisk-core/src/elf_loader/symlookup.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_load = std::fs::read_to_string(format!("{}/crates/zld-zygisk-core/src/elf_loader/load.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_types = std::fs::read_to_string(format!("{}/crates/zld-zygisk-core/src/elf_loader/types_tls.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_engine = std::fs::read_to_string(format!("{}/crates/zld-zygisk-core/src/engine.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_hand = std::fs::read_to_string(format!("{}/loader/userspace/src/loader/handlers.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_scope = std::fs::read_to_string(format!("{}/loader/userspace/src/monitor/scope_cache.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_backend = std::fs::read_to_string(format!("{}/api/lsposed-loader/src/lib.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_stage = std::fs::read_to_string(format!("{}/loader/userspace/src/stage.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_eng = std::fs::read_to_string(format!("{}/loader/userspace/src/monitor/engines.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev127_common = std::fs::read_to_string(format!("{}/module/zloader/bin/common_lib.sh", c.src_root)).unwrap_or_default();
+    let ev127_pfd = std::fs::read_to_string(format!("{}/module/zloader/post-fs-data.sh", c.src_root)).unwrap_or_default();
+    let ev127_sa = std::fs::read_to_string(format!("{}/module/zloader/start_standalone.sh", c.src_root)).unwrap_or_default();
+    let ev127_docs = std::fs::read_to_string(format!("{}/docs/BUILTIN_CONTRACT.md", c.src_root)).unwrap_or_default();
+    let ev127_ok = ev127_lr.contains("remote_dlopen_with_preinit")
+        && ev127_lr.contains("PreInitBootCfg")
+        && ev127_lr.contains("remote_elf_load(wrapper, bridge, preinit.as_ref())")
+        && ev127_lr.contains("fallback to standard linker")
+        && !ev127_lr.contains("no system fallback")
+        && ev127_dlfcn.contains("fallback to system linker")
+        && ev127_dlfcn.contains("system_dlopen(fd, flags)")
+        && !ev127_dlfcn.contains("strict, no system fallback")
+        && ev127_sym.contains("dlvsym")
+        && ev127_sym.contains("RTLD_NOLOAD | libc::RTLD_LAZY")
+        && ev127_sym.contains("libc::dlclose(h)")
+        && ev127_load.contains("let needed_offsets")
+        && ev127_load.contains("libc::dlopen(c_name.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL)")
+        && ev127_types.contains("const DT_NEEDED: i64 = 1;")
+        && ev127_types.contains("const RTLD_NOLOAD: libc::c_int = 0x0004;")
+        && ev127_engine.contains("let _ = lock.load(&process);")
+        && ev127_hand.contains("remote_memfd_payload")
+        && ev127_hand.contains("remote_dlopen_with_preinit")
+        && ev127_hand.contains("mods_set: 2")
+        && ev127_scope.contains("find_staged_zn_entries")
+        && ev127_backend.contains("FLAG_CACHE_READY")
+        && ev127_backend.contains("CACHED_PRIMARY_ID")
+        && ev127_backend.contains("marker == 2")
+        && ev127_stage.contains("/dev/.zloader/lsposed")
+        && ev127_stage.contains("0o711")
+        && ev127_stage.contains("system_file")
+        && ev127_eng.contains("0o711")
+        && ev127_eng.contains("system_file")
+        && ev127_common.contains("zl_secure_lspdir")
+        && ev127_common.contains("/dev/.zloader/lsposed")
+        && ev127_common.contains("chmod 0711")
+        && ev127_common.contains("chcon u:object_r:system_file:s0 /dev/.zloader")
+        && ev127_common.contains("chown 1000:0")
+        && ev127_pfd.contains("/.zloader/lsposed")
+        && ev127_pfd.contains("rm -rf /dev/zloader-lsposed")
+        && ev127_pfd.matches("/dev/zloader-lsposed").count() == 1
+        && ev127_sa.contains("/dev/.zloader/lsposed")
+        && ev127_sa.contains("zl_secure_lspdir")
+        && !ev127_docs.contains("/dev/zloader-lsposed")
+        && ev127_docs.contains("/dev/.zloader/lsposed");
+    c.check(
+        &V::S(String::from("v0.6.4-129：完整回退 125 符号解析/DT_NEEDED/dlfcn/linker 安全回退（保留 preinit 能力），并固化 /dev/.zloader/lsposed 0711+system_file 受控路径、FLAG_CACHE_READY 与 native ZN memfd/pre-init 注入")),
+        ev127_ok,
+        &V::N,
+    );
+
+    // --- v0.6.4-129 P0/P1：0711 + 父目录 system_file 标签 + Unix 套接字去特征化 ---
+    let ev129_sock = std::fs::read_to_string(format!("{}/common/src/sock.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_eng = std::fs::read_to_string(format!("{}/loader/userspace/src/monitor/engines.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_mbroker = std::fs::read_to_string(format!("{}/loader/userspace/src/monitor/broker.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_allow = std::fs::read_to_string(format!("{}/companion/src/allow.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_cbroker = std::fs::read_to_string(format!("{}/companion/src/broker.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_worker = std::fs::read_to_string(format!("{}/companion/src/worker_entry.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_api = std::fs::read_to_string(format!("{}/api/lsposed-loader/src/lib.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_diag = std::fs::read_to_string(format!("{}/loader/userspace/src/diag.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_trace = std::fs::read_to_string(format!("{}/loader/userspace/src/loader/trace_patch.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_stage = std::fs::read_to_string(format!("{}/loader/userspace/src/stage.rs", r7_rust_root.clone())).unwrap_or_default();
+    let ev129_common = std::fs::read_to_string(format!("{}/module/zloader/bin/common_lib.sh", c.src_root)).unwrap_or_default();
+    let ev129_pfd = std::fs::read_to_string(format!("{}/module/zloader/post-fs-data.sh", c.src_root)).unwrap_or_default();
+    let ev129_sa = std::fs::read_to_string(format!("{}/module/zloader/start_standalone.sh", c.src_root)).unwrap_or_default();
+    let ev129_svc = std::fs::read_to_string(format!("{}/module/zloader/service.sh", c.src_root)).unwrap_or_default();
+    let ev129_uninstall = std::fs::read_to_string(format!("{}/module/zloader/uninstall.sh", c.src_root)).unwrap_or_default();
+    let ev129_tools = std::fs::read_to_string(format!("{}/tools/test_customize_preserve.sh", c.src_root)).unwrap_or_default();
+    let ev129_ok = ev129_sock.contains("/dev/.d/s")
+        && ev129_sock.contains("/dev/.d/b")
+        && ev129_sock.contains("/dev/.d/c")
+        && ev129_sock.contains("ensure_neutral_dir")
+        && ev129_sock.contains("active_socket_paths_have_no_sensitive_keywords")
+        && ev129_eng.contains("0o711")
+        && ev129_eng.contains("system_file")
+        && ev129_eng.contains("common::sock::SOCK_DIR")
+        && ev129_eng.contains("LEGACY_SCOPE_LINK")
+        && !ev129_eng.contains("/dev/.zloader/lsposed/scope.sock")
+        && ev129_mbroker.contains("common::sock::SCOPE_SOCK")
+        && !ev129_mbroker.contains("/dev/.zloader/lsposed/scope.sock")
+        && ev129_allow.contains("COMPANION_LEGACY_SOCK")
+        && ev129_allow.contains("COMPANION_BROKER_SOCK")
+        && ev129_cbroker.contains("common::sock::SOCK_DIR")
+        && ev129_cbroker.contains("set_system_file_context")
+        && ev129_worker.contains("common::sock::SOCK_DIR")
+        && ev129_worker.contains("LEGACY_COMPANION_LINK")
+        && !ev129_worker.contains("/dev/.zloader/lsposed/companion.sock")
+        && ev129_api.contains("const COMPANION_SOCKET: &str = \"/dev/.d/c\";")
+        && !ev129_api.contains("/dev/.zloader/lsposed/companion.sock")
+        && ev129_diag.contains("common::sock::COMPANION_BROKER_SOCK")
+        && !ev129_diag.contains("companion_broker.sock")
+        && ev129_trace.contains("common::sock::COMPANION_BROKER_SOCK")
+        && !ev129_trace.contains("/data/adb/zloader-vector/companion_broker.sock")
+        && ev129_stage.contains("0o711")
+        && ev129_stage.contains("common::sock::SOCK_DIR")
+        && ev129_stage.contains("LEGACY_SCOPE_LINK")
+        && ev129_common.contains("chmod 0711 /dev/.zloader /dev/.d")
+        && ev129_common.contains("chcon u:object_r:system_file:s0 /dev/.zloader /dev/.d")
+        && ev129_common.contains("ln -sf /dev/.d/s")
+        && ev129_pfd.contains("rm -rf /dev/zloader-lsposed")
+        && ev129_pfd.contains("/dev/.d/s")
+        && ev129_pfd.contains("chcon u:object_r:system_file:s0 /dev/.zloader")
+        && ev129_sa.contains("zl_secure_lspdir")
+        && ev129_sa.contains("/dev/.d/b")
+        && ev129_sa.contains("/dev/.d/s")
+        && ev129_svc.contains("[ -S /dev/.d/b ]")
+        && !ev129_svc.contains("$VARDIR/companion_broker.sock")
+        && ev129_uninstall.contains("/dev/.d")
+        && ev129_tools.contains("chmod 0711")
+        && ev129_tools.contains("chcon u:object_r:system_file:s0 /dev/.zloader");
+    c.check(
+        &V::S(String::from("v0.6.4-129 P0/P1：/dev/.zloader 与 lsposed 固化为 0711+system_file；scope/broker/legacy socket 统一去特征化至 /dev/.d/s|b|c，服务端/客户端/脚本/诊断/测试全同步并保留旧 socket 清理与兼容符号链接")),
+        ev129_ok,
         &V::N,
     );
 

@@ -59,7 +59,7 @@ fn is_same_zygote_crash_batch(last: Option<Instant>, now: Instant) -> bool {
 /// 无 XP 框架时返回 None，调用方不得再硬塞 `vector_zd`。
 pub(crate) fn active_primary_framework_id() -> Option<String> {
     for path in [
-        "/dev/zloader-lsposed/primary_framework.id",
+        "/dev/.zloader/lsposed/primary_framework.id",
         "/debug_ramdisk/zloader-lsposed/primary_framework.id",
     ] {
         if let Ok(raw) = std::fs::read_to_string(path) {
@@ -90,7 +90,7 @@ fn enabled_module_list_candidates() -> Vec<String> {
     let mut out = vec![format!("{}/enabled_modules.list", state_dir())];
     for p in [
         "/data/adb/zloader-vector/enabled_modules.list",
-        "/dev/zloader-lsposed/enabled_modules.list",
+        "/dev/.zloader/lsposed/enabled_modules.list",
         "/debug_ramdisk/zloader-lsposed/enabled_modules.list",
     ] {
         if !out.iter().any(|x| x == p) {
@@ -546,21 +546,21 @@ fn write_scope_detail(plan: &ScopePlan, packages_text: &str) {
 }
 
 fn zn_staging_dir() -> std::path::PathBuf {
-    for base in ["/dev/zloader-lsposed", "/debug_ramdisk/zloader-lsposed"] {
+    for base in ["/dev/.zloader/lsposed", "/debug_ramdisk/zloader-lsposed"] {
         if std::path::Path::new(base).is_dir() {
             return std::path::Path::new(base).join("zn_modules");
         }
     }
-    std::path::PathBuf::from("/dev/zloader-lsposed/zn_modules")
+    std::path::PathBuf::from("/dev/.zloader/lsposed/zn_modules")
 }
 
 fn zn_list_path() -> String {
-    for base in ["/dev/zloader-lsposed", "/debug_ramdisk/zloader-lsposed"] {
+    for base in ["/dev/.zloader/lsposed", "/debug_ramdisk/zloader-lsposed"] {
         if std::path::Path::new(base).is_dir() {
             return format!("{base}/zn_modules.list");
         }
     }
-    "/dev/zloader-lsposed/zn_modules.list".to_string()
+    "/dev/.zloader/lsposed/zn_modules.list".to_string()
 }
 
 fn staged_zn_entries() -> Vec<RuntimeZnEntry> {
@@ -570,17 +570,18 @@ fn staged_zn_entries() -> Vec<RuntimeZnEntry> {
         .unwrap_or_default()
 }
 
-/// v0.4.9：NativeExec 热路径只需找到命中的单条；按引用遍历，未命中时
-/// 不再克隆整个 ZN 清单。
-fn find_staged_zn_entry(
+/// v0.6.4-127 P1：NativeExec 可能同时命中同一进程的多条 ZN 清单；
+/// 全部传给 handle_native_exec，为每条清单准备独立 memfd 载荷。
+fn find_staged_zn_entries(
     exe: &str, comm: &str, cmdline0: &str, extra_name: Option<&str>,
-) -> Option<RuntimeZnEntry> {
-    let lock = ZN_STAGED.get()?;
+) -> Vec<RuntimeZnEntry> {
+    let Some(lock) = ZN_STAGED.get() else { return Vec::new(); };
     let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     guard
         .iter()
-        .find(|e| e.selector.matches_process(exe, comm, cmdline0, extra_name))
+        .filter(|e| e.selector.matches_process(exe, comm, cmdline0, extra_name))
         .cloned()
+        .collect()
 }
 
 /// 给 ZN 公共文件打 SELinux 标签与权限：tmpfs rename 后的新 inode 不带原标签，
@@ -661,7 +662,7 @@ fn apply_native_keys(old: &[RuntimeZnEntry], new: &[RuntimeZnEntry]) {
 }
 
 /// 扫描 /data/adb/modules/*/zn_modules.txt，把清单复制到目标可读的
-/// `/dev/zloader-lsposed/zn_modules/`，并写 tab 分隔的 `zn_modules.list`。
+/// `/dev/.zloader/lsposed/zn_modules/`，并写 tab 分隔的 `zn_modules.list`。
 /// 不直接让目标读 /data：目标进程的 SELinux 域通常没有权限。
 pub(crate) fn refresh_zn_manifest() -> usize {
     let old = staged_zn_entries();

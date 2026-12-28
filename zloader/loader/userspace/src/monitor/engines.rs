@@ -330,17 +330,51 @@ async fn late_inject_system_server(bridge: String) {
 }
 
 /// v1.4.0：Vector-ZD ↔ ZLoader-Vega 专属直连通道。
-/// 监听 /dev/zloader-lsposed/scope.sock，短连接行协议：
+/// v0.6.4-129 P1：监听路径去特征化为中性短名 `/dev/.d/s`，短连接行协议不变：
 ///   SYNC_SCOPE\n  然后每行 uid:<N> / 包名 / *  END\n
 /// 收到后立即原子刷新 eBPF map + 原子写回 allow.list，回复 OK added=A removed=R total=T\n。
-/// v0.5.9-R2：scope.sock 父目录必须无条件落到 0755 root:root。
-/// 极早启动环境可能继承 umask 000；仅在 create_dir_all 后依赖 umask 会留下 0777。
-/// chmod 失败视为致命，直接不建 socket，避免把过宽目录暴露给非 root 主体。
+/// v0.6.4-129 P0：`/dev/.zloader` 与 `/dev/.zloader/lsposed` 固定 0711 owner 1000:0
+/// 并补齐 `u:object_r:system_file:s0` 标签；普通 App 不可列举，shell/掉权 App 可穿越。
+/// 极早启动环境可能继承 umask 000；chmod 失败视为致命，避免过宽目录暴露。
 fn ensure_scope_dir(parent: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let canonical = std::path::Path::new("/dev/.zloader/lsposed");
+    let neutral = std::path::Path::new(common::sock::SOCK_DIR);
+    if parent == canonical || parent == neutral {
+        for dir in [std::path::Path::new("/dev/.zloader"), canonical, neutral] {
+            std::fs::create_dir_all(dir)?;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o711))?;
+            let cp = CString::new(dir.as_os_str().as_bytes())
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "dir contains NUL"))?;
+            if unsafe { libc::chown(cp.as_ptr(), 1000, 0) } != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let attr = b"security.selinux\0";
+            let ctx = b"u:object_r:system_file:s0\0";
+            unsafe {
+                libc::lsetxattr(
+                    cp.as_ptr(),
+                    attr.as_ptr() as *const libc::c_char,
+                    ctx.as_ptr() as *const libc::c_void,
+                    ctx.len(),
+                    0,
+                );
+            }
+        }
+        // 兼容旧版外部 vectord/lspd：仅在载荷目录内放一个指向中性 socket 的符号链接，
+        // 不创建监听套接字，`/proc/net/unix` 只显示 `/dev/.d/s`。
+        let legacy = std::path::Path::new(common::sock::LEGACY_SCOPE_LINK);
+        let _ = std::fs::remove_file(legacy);
+        let _ = std::os::unix::fs::symlink(common::sock::SCOPE_SOCK, legacy);
+        return Ok(());
+    }
     std::fs::create_dir_all(parent)?;
-    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o755))?;
-    if let Ok(cp) = CString::new(parent.to_string_lossy().as_bytes()) {
-        unsafe { libc::chown(cp.as_ptr(), 0, 0) };
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o750))?;
+    if let Ok(cp) = CString::new(parent.as_os_str().as_bytes()) {
+        let rc = unsafe { libc::chown(cp.as_ptr(), 0, 0) };
+        if rc != 0 && parent.starts_with("/dev") {
+            return Err(std::io::Error::last_os_error());
+        }
     }
     Ok(())
 }
@@ -361,7 +395,7 @@ async fn spawn_scope_server(map: std::sync::Arc<std::sync::Mutex<ScopeMap>>) {
 
     if let Some(parent) = std::path::Path::new(SCOPE_SOCK).parent() {
         if let Err(e) = ensure_scope_dir(parent) {
-            log(format!("scope dir 0755 setup failed: {e}; scope.sock server disabled"));
+            log(format!("scope dir 0711 setup failed: {e}; scope.sock server disabled"));
             return;
         }
     }
@@ -408,6 +442,7 @@ async fn spawn_scope_server(map: std::sync::Arc<std::sync::Mutex<ScopeMap>>) {
         libc::chmod(cpath.as_ptr(), 0o660);
         libc::chown(cpath.as_ptr(), 0, 0);
     }
+    common::sock::set_system_file_context(SCOPE_SOCK);
     if unsafe { libc::listen(raw_fd, 16) } != 0 {
         unsafe { libc::close(raw_fd) };
         log("listen scope.sock failed".into());

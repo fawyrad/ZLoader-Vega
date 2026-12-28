@@ -1,5 +1,46 @@
 
-fn remote_elf_load(wrapper: &mut TraceeWrapper, bridge: &str) -> Result<()> {
+/// v0.6.4-127：native exec 在 bridge 构造函数运行前写入的最小 boot_cfg。
+/// `mods_set=2` 表示 `mods_buf` 承载 ZN 运行时清单（library 已改写为 /proc/self/fd/<memfd>）。
+struct PreInitBootCfg {
+    companion_fd: i32,
+    want_lsposed: i32,
+    mods_set: i32,
+    mods_buf: Vec<u8>,
+}
+
+fn write_preinit_boot_cfg(
+    wrapper: &TraceeWrapper,
+    bias: usize,
+    img: &RemoteImage,
+    cfg: &PreInitBootCfg,
+) -> Result<()> {
+    let sym = img
+        .syms
+        .iter()
+        .find(|s| s.name == "ZLB_BOOT_CFG" && s.shndx != 0)
+        .ok_or_else(|| anyhow!("remote-elf: 缺少 ZLB_BOOT_CFG 导出符号"))?;
+    let n = cfg.mods_buf.len().min(common::conceal::page_size() as usize * 4 - 72).min(4095);
+    let mut bytes = vec![0u8; 72 + n];
+    bytes[0..4].copy_from_slice(&0x5A4C_4232u32.to_le_bytes());
+    bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+    bytes[56..60].copy_from_slice(&cfg.companion_fd.to_le_bytes());
+    bytes[60..64].copy_from_slice(&cfg.want_lsposed.to_le_bytes());
+    bytes[64..68].copy_from_slice(&cfg.mods_set.to_le_bytes());
+    bytes[68..72].copy_from_slice(&(n as u32).to_le_bytes());
+    bytes[72..72 + n].copy_from_slice(&cfg.mods_buf[..n]);
+    let addr = untag(bias.wrapping_add(sym.value));
+    let written = process_vm_writev(
+        wrapper.pid(),
+        &[IoSlice::new(&bytes)],
+        &[RemoteIoVec { base: addr, len: bytes.len() }],
+    )?;
+    if written != bytes.len() {
+        bail!("remote-elf: pre-init boot_cfg 写入 {written}/{} 字节", bytes.len());
+    }
+    Ok(())
+}
+
+fn remote_elf_load(wrapper: &mut TraceeWrapper, bridge: &str, preinit: Option<&PreInitBootCfg>) -> Result<()> {
     let started = std::time::Instant::now();
     let (data, img) = cached_bridge(bridge)?;
     let data = data.as_slice();
@@ -285,6 +326,10 @@ fn remote_elf_load(wrapper: &mut TraceeWrapper, bridge: &str) -> Result<()> {
                 let r = target_sys_ret(ret, img.is64);
                 if r != 0 { bail!("remote-elf: RELRO mprotect 返回 {r}"); }
             }
+        }
+
+        if let Some(cfg) = preinit {
+            write_preinit_boot_cfg(wrapper, bias, &img, cfg)?;
         }
 
         map_us = map_started.elapsed().as_micros();

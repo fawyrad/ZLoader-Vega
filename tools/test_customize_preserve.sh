@@ -380,6 +380,7 @@ sed -e "s#for base in /dev /debug_ramdisk; do#for base in $TMP/standalone/lsp1 $
     mkdir -p "$VARDIR"
     chcon() { :; }
     set_desc() { :; }
+    zl_secure_lspdir() { chmod 0711 "$1" 2>/dev/null; }
     . "$TMP/standalone_postfs_run.sh"
 ) > "$TMP/standalone_postfs.log" 2>&1 || fail "无 XP 载荷时 post-fs-data 中止"
 grep -Fq '未发现已启用的 XP 框架载荷，以独立模式运行' "$TMP/standalone_postfs.log" || fail "缺少独立模式日志"
@@ -422,7 +423,7 @@ rm -f "$_lsp/liblsposed_loader.so"
 ) || fail "无 loader 时 staging_ready 应失败"
 # 功能级 verify：ensure_staging 在无 liblsposed.so 时只部署 loader 并返回 0。
 sed -n '/^staging_ready()/,/^}/p' "$RL" > "$TMP/staging_rebuild_funcs.sh"
-for fn in find_payload sync_primary_identity ensure_thirdparty_modules ensure_zn_modules _zl_pkg_uid _zl_publish_uids publish_lsposed_uids _is_hma_module ensure_dynamic_execmem apply_single_rule find_tool_path; do sed -n "/^${fn}()/,/^}/p" "$COMMON" >> "$TMP/staging_rebuild_funcs.sh"; done
+for fn in zl_secure_lspdir find_payload sync_primary_identity ensure_thirdparty_modules ensure_zn_modules _zl_pkg_uid _zl_publish_uids publish_lsposed_uids _is_hma_module ensure_dynamic_execmem apply_single_rule find_tool_path; do sed -n "/^${fn}()/,/^}/p" "$COMMON" >> "$TMP/staging_rebuild_funcs.sh"; done
 sed -n '/^ensure_staging()/,/^}/p' "$RL" >> "$TMP/staging_rebuild_funcs.sh"
 sed -e "s#for _base in /dev /debug_ramdisk; do#for _base in $TMP/reload_stage/lsp1 $TMP/reload_stage/lsp2; do#"     "$TMP/staging_rebuild_funcs.sh" > "$TMP/staging_rebuild_run.sh"
 mkdir -p "$TMP/reload_stage/mod/lib"
@@ -468,6 +469,7 @@ sed -n '/^PAYLOAD_SRC=""/,/^# 5.9 旧暂存路径结束/p' "$PFD" | sed '$d' \
     mkdir -p "$VARDIR"
     chcon() { :; }
     set_desc() { :; }
+    zl_secure_lspdir() { chmod 0711 "$1" 2>/dev/null; }
     . "$TMP/pf_lsposed_run.sh"
 ) > "$TMP/pf_lsposed.log" 2>&1 || fail "zygisk_lsposed 主载荷部署失败"
 _lsp="$_pd/lsp1/zloader-lsposed"
@@ -786,6 +788,10 @@ done
 sh -n "$COMMON" || fail "common_lib.sh 语法失败"
 ok "四脚本统一 source common_lib"
 
+# v0.6.4-129 P0：受控目录 0711 + 父目录 system_file 标签 + 中性 socket 目录。
+grep -Fq 'chmod 0711 /dev/.zloader /dev/.d' "$COMMON" || fail "common_lib 未将 /dev/.zloader 与 /dev/.d 设为 0711"
+grep -Fq 'chcon u:object_r:system_file:s0 /dev/.zloader /dev/.d' "$COMMON" || fail "common_lib 未补父目录 system_file 标签"
+grep -Fq 'chmod 0711 "$1"' "$COMMON" || fail "common_lib lsp 目录未设 0711"
 # v0.4.8 用例 27：五份 Shell 总行数 ≤1650。
 _total=$(wc -l "$PFD" "$SA" "$RELOAD" "$SOFT" "$COMMON" | tail -n 1 | awk '{print $1}')
 case "$_total" in ''|*[!0-9]*) fail "无法统计脚本总行数" ;; esac

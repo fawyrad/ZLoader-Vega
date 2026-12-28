@@ -4,7 +4,7 @@
 //! * Zygisk 兼容层、自研 ELF Loader、JNI 函数表全部在 `zld-zygisk-core`（rlib）；
 //! * 本 crate 只做三件事：**发现模块**、**连 companion**、**把外部世界包成
 //!   [`RuntimeBackend`]**；
-//! * 所有 `/dev/zloader-lsposed` 路径、0x01/0x02/0x03 命令协议只出现在这里，
+//! * 所有 `/dev/.zloader/lsposed` 路径、0x01/0x02/0x03 命令协议只出现在这里，
 //!   公共 crate 一行都不沾。
 //!
 //! 红线沿用 v0.6.0：默认走 `elf_loader`，禁强制卸载 API，禁 `mem::forget`，
@@ -27,35 +27,35 @@ mod host_shims;
 // ---------------------------------------------------------------------------
 
 #[cfg(target_pointer_width = "64")]
-const PRIMARY_PAYLOAD: &str = "/dev/zloader-lsposed/liblsposed.so";
+const PRIMARY_PAYLOAD: &str = "/dev/.zloader/lsposed/liblsposed.so";
 #[cfg(target_pointer_width = "64")]
-const MODULE_DIR: &str = "/dev/zloader-lsposed/modules";
+const MODULE_DIR: &str = "/dev/.zloader/lsposed/modules";
 
 #[cfg(target_pointer_width = "32")]
-const PRIMARY_PAYLOAD: &str = "/dev/zloader-lsposed/liblsposed32.so";
+const PRIMARY_PAYLOAD: &str = "/dev/.zloader/lsposed/liblsposed32.so";
 #[cfg(target_pointer_width = "32")]
-const MODULE_DIR: &str = "/dev/zloader-lsposed/modules32";
+const MODULE_DIR: &str = "/dev/.zloader/lsposed/modules32";
 
 const ENABLED_LISTS: [&str; 2] = [
-    "/dev/zloader-lsposed/enabled_modules.list",
+    "/dev/.zloader/lsposed/enabled_modules.list",
     "/debug_ramdisk/zloader-lsposed/enabled_modules.list",
 ];
 const LSPOSED_UIDS_LISTS: [&str; 2] = [
-    "/dev/zloader-lsposed/lsposed_uids.list",
+    "/dev/.zloader/lsposed/lsposed_uids.list",
     "/debug_ramdisk/zloader-lsposed/lsposed_uids.list",
 ];
 const ZN_LISTS: [&str; 2] = [
-    "/dev/zloader-lsposed/zn_modules.list",
+    "/dev/.zloader/lsposed/zn_modules.list",
     "/debug_ramdisk/zloader-lsposed/zn_modules.list",
 ];
-const COMPANION_SOCKET: &str = "/dev/zloader-lsposed/companion.sock";
+const COMPANION_SOCKET: &str = "/dev/.d/c";
 const NO_SELF_UNLOAD_FLAGS: [&str; 2] = [
-    "/dev/zloader-lsposed/no_self_unload.flag",
+    "/dev/.zloader/lsposed/no_self_unload.flag",
     "/debug_ramdisk/zloader-lsposed/no_self_unload.flag",
 ];
 const ANON_FLAGS: [&str; 4] = [
-    "/dev/zloader-lsposed/anon_mem.flag",
-    "/dev/zloader-lsposed/anon_thirdparty.flag",
+    "/dev/.zloader/lsposed/anon_mem.flag",
+    "/dev/.zloader/lsposed/anon_thirdparty.flag",
     "/debug_ramdisk/zloader-lsposed/anon_mem.flag",
     "/debug_ramdisk/zloader-lsposed/anon_thirdparty.flag",
 ];
@@ -72,7 +72,7 @@ const REQ_FORCE_UNMOUNT: u8 = 0x04;
 const REPL_OK: u8 = b'K';
 /// v0.6.3：单次 companion 请求的收发超时（毫秒）；防止对端卡死把目标进程拖死。
 const COMPANION_IO_TIMEOUT_MS: i64 = 1_500;
-/// v0.6.3-119：companion 断连/超时后的指数退避重连窗口（2s 起，上限 30s）。
+/// v0.6.4-121：companion 断连/超时后的指数退避重连窗口（2s 起，上限 30s）。
 const COMPANION_RETRY_BASE_MS: i64 = 2_000;
 const COMPANION_RETRY_MAX_MS: i64 = 30_000;
 static COMPANION_DEGRADED_UNTIL_MS: AtomicI64 = AtomicI64::new(0);
@@ -90,6 +90,28 @@ pub struct VegaEbpfBackend {
 }
 
 static VEGA: VegaEbpfBackend = VegaEbpfBackend { sealed: AtomicBool::new(false) };
+
+/// v0.6.4-127 P1：目录迁移到受控隐藏路径后，普通 App uid（>=10000）在
+/// after_specialize 阶段已无法直接读取载荷目录中的 flag/id 文件；在
+/// pre-specialize（uid 0）阶段一次性读入并缓存，供后续钩子无 IO 复用。
+static FLAG_CACHE_READY: AtomicBool = AtomicBool::new(false);
+static CACHED_NO_SELF_UNLOAD: AtomicBool = AtomicBool::new(false);
+static CACHED_ANON_THIRD_PARTY: AtomicBool = AtomicBool::new(false);
+static CACHED_PRIMARY_ID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn refresh_runtime_flag_cache() {
+    if FLAG_CACHE_READY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let no_self = NO_SELF_UNLOAD_FLAGS.iter().any(|p| std::path::Path::new(p).exists());
+    let anon = ANON_FLAGS.iter().any(|p| std::path::Path::new(p).exists());
+    CACHED_NO_SELF_UNLOAD.store(no_self, Ordering::Release);
+    CACHED_ANON_THIRD_PARTY.store(anon, Ordering::Release);
+    let pid = raw_active_primary_module_id();
+    if let Ok(mut g) = CACHED_PRIMARY_ID.lock() {
+        *g = pid;
+    }
+}
 
 impl VegaEbpfBackend {
     /// 进程内只注册一次；重复调用被核心忽略。
@@ -116,6 +138,9 @@ impl RuntimeBackend for VegaEbpfBackend {
         if self.sealed.load(Ordering::Acquire) {
             return out;
         }
+        // pre-specialize 阶段 uid 仍为 0（uprobe/tracepoint 均在 setresuid 前），
+        // 此时缓存 flag/primary id，避免 after_specialize 掉权后触发目录 EACCES。
+        refresh_runtime_flag_cache();
         // T4：派生进程直接 mmap 共享策略页查跳过名单，零 IPC；命中即不注入。
         if self.policy_should_skip(ctx) {
             trace(&format!(
@@ -277,6 +302,22 @@ impl RuntimeBackend for VegaEbpfBackend {
     }
 
     fn zn_module_list(&self) -> Option<String> {
+        // v0.6.4-127 P1：native exec 路径在 pre-init 阶段把 ZN 清单放入
+        // ZLB_BOOT_CFG.enabled_mods_buf（enabled_mods_set=2），目标进程无需
+        // 访问受控载荷目录即可完成 ZN native 模块加载。
+        if bridge::boot_cfg_ready() {
+            let (marker, len, buf) = unsafe {
+                let cfg = &*std::ptr::addr_of!(bridge::ZLB_BOOT_CFG);
+                (
+                    cfg.enabled_mods_set,
+                    (cfg.enabled_mods_len as usize).min(bridge::ZLB_BOOT_CFG_MODS_CAP),
+                    cfg.enabled_mods_buf,
+                )
+            };
+            if marker == 2 {
+                return Some(String::from_utf8_lossy(&buf[..len]).into_owned());
+            }
+        }
         for path in ZN_LISTS {
             if let Ok(text) = std::fs::read_to_string(path) {
                 return Some(text);
@@ -300,7 +341,7 @@ impl RuntimeBackend for VegaEbpfBackend {
         }
         candidates.extend(
             [
-                "/dev/zloader-lsposed/use_system_linker.flag",
+                "/dev/.zloader/lsposed/use_system_linker.flag",
                 "/debug_ramdisk/zloader-lsposed/use_system_linker.flag",
                 "/data/adb/modules/zloader_core/use_system_linker.flag",
                 "/data/adb/zloader-vector/use_system_linker.flag",
@@ -313,7 +354,11 @@ impl RuntimeBackend for VegaEbpfBackend {
     }
 
     fn anon_third_party(&self) -> bool {
-        ANON_FLAGS.iter().any(|p| std::path::Path::new(p).exists())
+        if FLAG_CACHE_READY.load(Ordering::Acquire) {
+            CACHED_ANON_THIRD_PARTY.load(Ordering::Acquire)
+        } else {
+            ANON_FLAGS.iter().any(|p| std::path::Path::new(p).exists())
+        }
     }
 
     fn module_payload_prefix(&self) -> &'static str {
@@ -321,9 +366,13 @@ impl RuntimeBackend for VegaEbpfBackend {
     }
 
     fn no_self_unload(&self) -> bool {
-        NO_SELF_UNLOAD_FLAGS
-            .iter()
-            .any(|p| std::path::Path::new(p).exists())
+        if FLAG_CACHE_READY.load(Ordering::Acquire) {
+            CACHED_NO_SELF_UNLOAD.load(Ordering::Acquire)
+        } else {
+            NO_SELF_UNLOAD_FLAGS
+                .iter()
+                .any(|p| std::path::Path::new(p).exists())
+        }
     }
 }
 
@@ -332,7 +381,7 @@ impl RuntimeBackend for VegaEbpfBackend {
 // ---------------------------------------------------------------------------
 
 fn primary_payload_path() -> Option<String> {
-    let alt = PRIMARY_PAYLOAD.replace("/dev/", "/debug_ramdisk/");
+    let alt = PRIMARY_PAYLOAD.replace("/dev/.zloader/lsposed/", "/debug_ramdisk/zloader-lsposed/");
     if std::path::Path::new(PRIMARY_PAYLOAD).exists() {
         Some(PRIMARY_PAYLOAD.to_string())
     } else if std::path::Path::new(&alt).exists() {
@@ -483,9 +532,9 @@ fn is_valid_module_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-fn active_primary_module_id() -> Option<String> {
+fn raw_active_primary_module_id() -> Option<String> {
     for path in [
-        "/dev/zloader-lsposed/primary_framework.id",
+        "/dev/.zloader/lsposed/primary_framework.id",
         "/debug_ramdisk/zloader-lsposed/primary_framework.id",
     ] {
         if let Ok(raw) = std::fs::read_to_string(path) {
@@ -496,6 +545,13 @@ fn active_primary_module_id() -> Option<String> {
         }
     }
     None
+}
+
+fn active_primary_module_id() -> Option<String> {
+    if FLAG_CACHE_READY.load(Ordering::Acquire) {
+        return CACHED_PRIMARY_ID.lock().ok().and_then(|g| g.clone());
+    }
+    raw_active_primary_module_id()
 }
 
 fn module_dir_name(id: &str) -> String {

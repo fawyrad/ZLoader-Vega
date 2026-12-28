@@ -335,7 +335,7 @@ mod tests {
             Some("demo")
         );
         assert!(worker_module_id("/data/adb/modules/a/not-an-so").is_none());
-        assert!(worker_module_id("/dev/zloader-lsposed/modules/a.so").is_none());
+        assert!(worker_module_id("/dev/.zloader/lsposed/modules/a.so").is_none());
     }
 
     /// zld100-debug：本文件里所有 `fork()` 的子进程都会继承测试进程当时打开的全部 fd

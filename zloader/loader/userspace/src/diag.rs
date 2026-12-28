@@ -626,9 +626,8 @@ fn write_processes(d: &mut String, o: &DiagOptions) -> ProcSnapshot {
         d.push_str(&format!("FD_COUNT={fd_count}\n"));
     }
     let sock = |p: &str| fs::metadata(p).map(|m| m.file_type().is_socket()).unwrap_or(false);
-    let broker = sock(&o.vardir.join("companion_broker.sock").display().to_string())
-        || sock("/dev/zloader-lsposed/companion.sock")
-        || sock("/debug_ramdisk/zloader-lsposed/companion.sock");
+    let broker = sock(common::sock::COMPANION_BROKER_SOCK)
+        || sock(common::sock::COMPANION_LEGACY_SOCK);
     d.push_str(&format!("companion_broker={}\n", yesno(broker)));
     d.push_str("companion_pid=merged-into-zloader\n");
     d.push_str("companion_alive=single-daemon\n");
@@ -685,7 +684,7 @@ fn write_perf_telemetry(d: &mut String, o: &DiagOptions, started: Instant) {
         let last_err = read_state(&o.vardir, "last_error").unwrap_or_default();
         d.push_str("--- debug enhanced snapshot ---\n");
         d.push_str("debug_snapshot=1\n");
-        d.push_str("debug_version=v0.6.3-119-00000-debug\n");
+        d.push_str("debug_version=v0.6.4-129-00000-debug\n");
         d.push_str(&format!("inject_p99_us={}\n", if p99.is_empty() { "n/a" } else { &p99 }));
         d.push_str(&format!("last_error={}\n", if last_err.is_empty() { "none" } else { &last_err }));
         if let Ok(st) = std::fs::read_to_string(o.vardir.join("runtime_state")) {

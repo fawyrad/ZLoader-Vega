@@ -1,7 +1,7 @@
 id=zloader_core
 name=z-loader
-version=v0.6.3-119-e7a9f-release
-versionCode=603
+version=v0.6.4-129-d53c7-release
+versionCode=604
 author=wangxin3531 / Mufanc
 description=eBPF-based Zygote process injection framework (no ZygiskNext/ReZygisk required)
 updateJson=https://raw.githubusercontent.com/wangxin3531/ZLoader-Vega/main/update.json

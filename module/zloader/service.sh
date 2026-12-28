@@ -15,18 +15,36 @@ mkdir -p "$VARDIR"
 if [ -f "$MODDIR/bin/env_detect.sh" ]; then
     . "$MODDIR/bin/env_detect.sh"
 fi
+# v0.6.4-121：落盘内核 KMI / Root 形态 / 32 位兼容矩阵快照，供排障与降级判定。
+# v0.6.4-123：先写 env_probe.json.tmp，仅非空且含 "kernel" 才原子覆盖，
+# 杜绝 0 字节脏文件；探测失败不得中断后续 --supervise 拉起。
+# v0.6.4-123 内部迭代：临时文件先 fsync 落盘，再 rename/mv -f 原子覆盖；严禁直接 `>` 覆写目标。
+if command -v probe_runtime_env >/dev/null 2>&1; then
+    _pe_tmp="$VARDIR/env_probe.json.tmp"
+    probe_runtime_env > "$_pe_tmp" 2>/dev/null || :
+    if [ -s "$_pe_tmp" ] && grep -q '"kernel"' "$_pe_tmp" 2>/dev/null; then
+        sync "$_pe_tmp" 2>/dev/null || sync 2>/dev/null || :
+        chmod 0644 "$_pe_tmp" 2>/dev/null || :
+        mv -f "$_pe_tmp" "$VARDIR/env_probe.json" 2>/dev/null || :
+        sync "$VARDIR" 2>/dev/null || :
+    else
+        rm -f "$_pe_tmp" 2>/dev/null || :
+    fi
+fi
 RUNTIME_MODE=${RUNTIME_MODE:-persistent}
 
 # v0.5.0：与 post-fs-data/start_standalone/reload/soft_reboot 共用公共 helper。
 # 重复的 set_desc / alive_pid / root_pid_from 已删除，减少维护面。
 . "$MODDIR/bin/common_lib.sh"
+# v0.6.4-123 内部迭代：拉起守护前先清理残留无效 zloader.pid；若实际 zloader 已存活则按实际 PID 修复。
+cleanup_stale_zloader_pid "$VARDIR"
 
 # v0.6.0：作用域镜像收口到 `zloader --stage --mirror-only`（v0.5.7 实机 1.76 ms）。
 # 二进制不可用时直接跳过：持久化真源仍是 VARDIR/scopes，不再保留 Shell 复制实现。
 if [ -x "$MODDIR/bin/zloader" ]; then
-    _svc_lsp=/dev/zloader-lsposed
+    _svc_lsp=/dev/.zloader/lsposed
     [ -d "$_svc_lsp" ] || _svc_lsp=/debug_ramdisk/zloader-lsposed
-    "$MODDIR/bin/zloader" --stage --mirror-only --vardir "$VARDIR" --lspdir "$_svc_lsp" >>"$LOG" 2>&1
+    "$MODDIR/bin/zloader" --stage --mirror-only --vardir "$VARDIR" --lspdir "$_svc_lsp" >>"$LOG" 2>&1 || :
 fi
 
 # v0.6.0：日志策略解析与轮转收口到 `zloader --rotate-logs`，语义不变：
@@ -76,7 +94,7 @@ acquire_supervisor_lock() {
 # 启动路径在 zloader 就绪后立即调用一次，主循环每 30s 再刷新，避免模块管理器
 # 首个轮询周期内一直显示静态/过期描述。
 update_desc() {
-    _lsp_d=/dev/zloader-lsposed
+    _lsp_d=/dev/.zloader/lsposed
     [ -d "$_lsp_d" ] || _lsp_d=/debug_ramdisk/zloader-lsposed
     _mc=0
     for _mf in "$_lsp_d"/modules/*.so; do
@@ -115,8 +133,8 @@ update_desc() {
     fi
     # v0.3.1：单守护只认 zloader.pid + 内置 broker socket；不再看 companion.pid。
     _broker=0
-    [ -S "$VARDIR/companion_broker.sock" ] && _broker=1
-    [ -S "$_lsp_d/companion.sock" ] && _broker=1
+    [ -S /dev/.d/b ] && _broker=1
+    [ -S /dev/.d/c ] && _broker=1
     if [ "$_circuit" = "1" ]; then
         set_desc "[⛔ Circuit Open | $_mode/$_loader] paused after $_crash zygote crashes; scope=$_scope, modules=$_mc"
     elif alive_pid "$VARDIR/zloader.pid" "zloader" && [ "$_broker" = "1" ]; then
@@ -175,9 +193,10 @@ if [ "$1" = "--supervise" ]; then
         if [ ! -e "$VARDIR/boot_reloaded" ]; then
             rm "$VARDIR/trying" 2>/dev/null || :
             touch "$VARDIR/boot_reloaded"
-            # v0.2.0 boot_guard：开机确认完成，清零连续失败计数并撤销告警标记
-            echo 0 > "$VARDIR/boot_guard.cnt"
-            rm "$VARDIR/boot_guard.tripped" "$VARDIR/watchdog_fired" 2>/dev/null || :
+            # v0.6.4-123 内部迭代：boot_guard.cnt 仅在确认 zloader PID 存活后由
+            # clear_boot_guard_after_zloader_alive 原子清零；此处只撤销旧告警标记，
+            # 避免守护未起来就提前清零造成漏保护。
+            rm -f "$VARDIR/boot_guard.tripped" "$VARDIR/watchdog_fired" 2>/dev/null || :
             echo "$(date '+%m-%d %H:%M:%S') boot completed; auto-syncing scope (hot-reload, no restart)" >> "$LOG"
             "$SLEEP" 3
             # 只需 zl_scope_sync 重写 allow.list，zloader 内置热更新会自行检测变更
@@ -187,7 +206,7 @@ if [ "$1" = "--supervise" ]; then
         # 1.5 v0.2.8 late-load 自愈：开机完成而 staging/loader 缺失时，
         #     由 reload 脚本幂等重建 loader、payload、enabled list 并拉起 zloader。
         #     30s 退避，避免 staging 持续不可写时每轮 fork 重试。
-        _lsp=/dev/zloader-lsposed
+        _lsp=/dev/.zloader/lsposed
         [ -f "$_lsp/liblsposed_loader.so" ] || _lsp=/debug_ramdisk/zloader-lsposed
         _boot_ready=0
         [ -f "$VARDIR/boot_stage_ok" ] && _boot_ready=1
@@ -219,30 +238,43 @@ if [ "$1" = "--supervise" ]; then
                 if [ -n "$_zp" ] && grep -q '/uid_' "/proc/$_zp/cgroup" 2>/dev/null; then
                     [ -f /sys/fs/cgroup/cgroup.procs ] && echo "$_zp" > /sys/fs/cgroup/cgroup.procs 2>/dev/null
                 fi
+                # v0.6.4-123 内部迭代：PID 存活校验通过后第一时间原子清零 boot_guard.cnt。
+                clear_boot_guard_after_zloader_alive "$VARDIR"
             elif [ -n "$(zloader_all_pids)" ]; then
-                # 老实例（pidfile 缺失或身份对不上）：补写一次，下一轮起走快路径
-                _zp=""; for _zp in $(zloader_all_pids); do break; done
-                [ -n "$_zp" ] && echo "$_zp" > "$VARDIR/zloader.pid"
+                # 老实例（pidfile 缺失或身份对不上）：按 pidof 主守护 PID 原子补写并清零 boot_guard。
+                sync_zloader_pidfile "$VARDIR" >/dev/null 2>&1 || :
+                clear_boot_guard_after_zloader_alive "$VARDIR"
             else
                 _now=$(date +%s)
                 _last=$(cat "$VARDIR/zloader_last" 2>/dev/null || echo 0)
                 if [ $((_now - _last)) -ge 30 ]; then
                     echo "$_now" > "$VARDIR/zloader_last"
-                    _lsp=/dev/zloader-lsposed
+                    cleanup_stale_zloader_pid "$VARDIR"
+                    _lsp=/dev/.zloader/lsposed
                     [ -f "$_lsp/liblsposed_loader.so" ] || _lsp=/debug_ramdisk/zloader-lsposed
                     if [ -f "$_lsp/liblsposed_loader.so" ]; then
                         export ZLB_NOLOAD=1
                         ZLOADER_MODDIR="$MODDIR" ZLOADER_VARDIR="$VARDIR" setsid "$MODDIR/bin/zloader" "$_lsp/liblsposed_loader.so" </dev/null >>"$VARDIR/zloader.out" 2>&1 &
                         _new=$!
-                        echo "$_new" > "$VARDIR/zloader.pid"
-                        echo "===== $(date '+%m-%d %H:%M:%S') zloader supervised start pid=$_new =====" >> "$LOG"
+                        echo "===== $(date '+%m-%d %H:%M:%S') zloader supervised start launcher=$_new =====" >> "$LOG"
                         "$SLEEP" 1
-                        # 同 companion：setsid 可能二次 fork，核身份后兜底捞一次
-                        if ! alive_pid "$VARDIR/zloader.pid" "zloader"; then
-                            _zp=""; for _zp in $(zloader_all_pids); do break; done
-                            [ -n "$_zp" ] && echo "$_zp" > "$VARDIR/zloader.pid"
+                        _zl_synced=0
+                        _zl_wait=0
+                        while [ "$_zl_wait" -lt 20 ]; do
+                            if sync_zloader_pidfile "$VARDIR" >/dev/null 2>&1 && alive_pid "$VARDIR/zloader.pid" "zloader"; then
+                                _zl_synced=1
+                                break
+                            fi
+                            "$SLEEP" 0.2
+                            _zl_wait=$((_zl_wait + 1))
+                        done
+                        if [ "$_zl_synced" = "1" ]; then
+                            # 存活确认后立即清零，不等待后续辅助逻辑/稳定性等待结束。
+                            clear_boot_guard_after_zloader_alive "$VARDIR"
+                            echo "$(date '+%m-%d %H:%M:%S') zloader alive pid=$(cat "$VARDIR/zloader.pid" 2>/dev/null); boot_guard.cnt=0" >> "$LOG"
+                        else
+                            echo "$(date '+%m-%d %H:%M:%S') zloader supervised start not alive after wait" >> "$LOG"
                         fi
-                        "$SLEEP" 4
                         if [ -e "$MODDIR/disable" ] || [ -f "$VARDIR/integrity.tripped" ]; then exit 0; fi
                         if [ -f "$VARDIR/zloader.exit" ] && grep -q 'reason=integrity_fuse_tripped' "$VARDIR/zloader.exit" 2>/dev/null; then exit 0; fi
                         update_desc

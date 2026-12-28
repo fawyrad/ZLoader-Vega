@@ -5,7 +5,7 @@
 //!   path=<absolute-exec-path> <library> [companion]
 //!
 //! 清单由 root 侧的 zloader 读取；目标进程只读 zloader 生成的
-//! `/dev/zloader-lsposed/zn_modules.list`（tab 分隔的暂存表），
+//! `/dev/.zloader/lsposed/zn_modules.list`（tab 分隔的暂存表），
 //! 不直接访问 `/data/adb/modules`，避免目标 SELinux 域读不到。
 
 use std::fmt;
@@ -505,7 +505,7 @@ pub fn runtime_text_runtime(entries: &[RuntimeZnEntry]) -> String {
 }
 
 /// 暂存到目标可读目录，返回已写入的条目。调用方负责把 runtime_text 落到
-/// `/dev/zloader-lsposed/zn_modules.list`。
+/// `/dev/.zloader/lsposed/zn_modules.list`。
 pub fn stage_entries(entries: &[ZnEntry], staging_dir: &Path) -> io::Result<Vec<RuntimeZnEntry>> {
     // 只清理由本函数生成的暂存目录，不触碰 /data/adb 或用户文件。
     if staging_dir.exists() {
@@ -633,7 +633,7 @@ name=artd zygisk/arm64-v8a.so
         let e = ZnEntry {
             module_id: "demo".into(),
             selector: ZnSelector::Name("tool".into()),
-            library: PathBuf::from("/dev/zloader-lsposed/zn_modules/0_demo.so"),
+            library: PathBuf::from("/dev/.zloader/lsposed/zn_modules/0_demo.so"),
             companion: true,
             elf_class: 2,
         };

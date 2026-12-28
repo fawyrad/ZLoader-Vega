@@ -3,7 +3,7 @@
 //! 设计边界：
 //! * 本模块只定义**类型与 trait**，不含任何路径、socket、eBPF 依赖；
 //! * `zld-zygisk-core` 内部所有对外部世界的访问都收敛到 `&'static dyn RuntimeBackend`；
-//! * ZLoader-Vega 侧由 `VegaEbpfBackend` 实现（`/dev/zloader-lsposed/` 发现、companion
+//! * ZLoader-Vega 侧由 `VegaEbpfBackend` 实现（`/dev/.zloader/lsposed/` 发现、companion
 //!   socket、用户态 umount），XLoader M4-A 侧可自带实现而不改本 crate 一行。
 
 use std::os::fd::RawFd;

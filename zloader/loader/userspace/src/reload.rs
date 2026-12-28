@@ -71,6 +71,22 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<ReloadOptions> {
     Ok(o)
 }
 
+/// v0.6.4-123：供 WebUI/CLI 快捷动作复用同一套 PID 定位与校验逻辑并发送
+/// SIGUSR1；不打印任何内容，避免污染 `--webui-json` 的 JSON 响应。
+pub fn signal_soft_reload(vd: &Path) -> Option<u32> {
+    let o = ReloadOptions { vardir: vd.to_path_buf(), ..Default::default() };
+    let me = std::process::id();
+    let pid = from_pid_file(&o, me).or_else(|| {
+        let cands = scan_candidates(&o.proc_root);
+        choose_pid(&cands, me)
+    })?;
+    if unsafe { libc::kill(pid as i32, libc::SIGUSR1) } == 0 {
+        Some(pid)
+    } else {
+        None
+    }
+}
+
 /// 进程退出码与 stdout 契约：`DISABLED` / `SOFT_RELOAD <pid>` / `SOFT_RELOAD_FAILED <pid>` / `NOT_RUNNING`。
 pub fn run_reload(o: &ReloadOptions) -> i32 {
     if o.moddir.join("disable").exists() {
@@ -210,8 +226,8 @@ mod tests {
             Candidate { pid: 100, exe: "/data/adb/modules/zloader_core/bin/zloader".into(), cmdline: "zloader --stage --vardir /x".into(), uid: 0 },
             Candidate { pid: 101, exe: "/data/adb/modules/zloader_core/bin/zloader".into(), cmdline: "zloader --umount-worker".into(), uid: 0 },
             Candidate { pid: 102, exe: "/system/bin/other".into(), cmdline: "other".into(), uid: 0 },
-            Candidate { pid: 103, exe: "/data/adb/modules/zloader_core/bin/zloader".into(), cmdline: "zloader /dev/zloader-lsposed/liblsposed_loader.so".into(), uid: 2000 },
-            Candidate { pid: 104, exe: "/data/adb/modules/zloader_core/bin/zloader".into(), cmdline: "zloader /dev/zloader-lsposed/liblsposed_loader.so".into(), uid: 0 },
+            Candidate { pid: 103, exe: "/data/adb/modules/zloader_core/bin/zloader".into(), cmdline: "zloader /dev/.zloader/lsposed/liblsposed_loader.so".into(), uid: 2000 },
+            Candidate { pid: 104, exe: "/data/adb/modules/zloader_core/bin/zloader".into(), cmdline: "zloader /dev/.zloader/lsposed/liblsposed_loader.so".into(), uid: 0 },
         ];
         assert_eq!(choose_pid(&cands, me), Some(104));
     }

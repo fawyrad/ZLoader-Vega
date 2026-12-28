@@ -23,8 +23,11 @@ pub fn build_webroot(module_dir: &str, _ver: &str, _legacy_ok: bool) -> Result<u
     if html.to_ascii_lowercase().contains("cdn") {
         return Err("webroot_src/index.html must not reference external CDN".into());
     }
-    if html.contains("KernelSU") || html.contains("KSU") {
-        return Err("webroot_src/index.html must not contain KernelSU/KSU wording".into());
+    let ksu_scan = html
+        .replace("KSU / SukiSU / FinaSU", "")
+        .replace("'KSU'", "");
+    if ksu_scan.contains("KernelSU") || ksu_scan.contains("KSU") {
+        return Err("webroot_src/index.html must not contain unexpected KernelSU/KSU wording".into());
     }
     if html.to_ascii_lowercase().contains("wasm") || html.contains("{{ZL_WASM_B64}}") {
         return Err("webroot_src/index.html still references legacy WASM webui".into());

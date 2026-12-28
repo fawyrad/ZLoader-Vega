@@ -19,7 +19,7 @@ pub struct ZygiskModule {
     /// v1.0.4：dlopen 句柄。模块喊 `DLCLOSE_MODULE_LIBRARY` 时用它真正卸载，
     /// 让 .so 从 `/proc/self/maps` 里消失（否则一开模块就全网裸奔）。
     handle: LibraryHandle,
-    /// v0.6.3-119：entry/pre 异常回滚后置位；之后 afterSpecialize 的 dlclose
+    /// v0.6.4-121：entry/pre 异常回滚后置位；之后 afterSpecialize 的 dlclose
     /// 阶段必须跳过本模块，禁止重复 dlclose 或再次访问已释放的 dir_fd/映射。
     rollback_done: bool,
 }
@@ -100,7 +100,7 @@ impl ZygiskModule {
         unsafe { (*ctx).exempted_fds.clone() }
     }
 
-    /// v0.6.3-119：specialize 收尾后清空豁免 fd 集合（只清登记，不关 fd），
+    /// v0.6.4-121：specialize 收尾后清空豁免 fd 集合（只清登记，不关 fd），
     /// 防止常驻桥接库把本轮放行的 fd 号带到下一次清理/复用。
     pub fn clear_exempted_fds(&self) -> usize {
         let ctx = self.api().impl_ptr;
@@ -172,7 +172,7 @@ impl ZygiskModule {
     /// 模块自己的 `entry` 指针同样悬垂，但 `entry` 只在 zygote 阶段调用过，
     /// 那时还没到 dlclose。
     pub fn dlclose_if_requested(&mut self) -> bool {
-        // v0.6.3-119：已异常回滚的模块句柄/目录 fd 已释放，禁止重复 dlclose。
+        // v0.6.4-121：已异常回滚的模块句柄/目录 fd 已释放，禁止重复 dlclose。
         if self.rollback_done || self.handle.is_null() || !self.dlclose_requested() {
             return false;
         }
@@ -182,7 +182,7 @@ impl ZygiskModule {
                 (*ctx).module_abi = std::ptr::null();
             }
         }
-        // v0.6.3-119：先按 owner 复原该模块打过的 PLT/GOT 槽位（幂等），
+        // v0.6.4-121：先按 owner 复原该模块打过的 PLT/GOT 槽位（幂等），
         // 再真正卸载库句柄；未登记过 patch 时为空操作。
         let restored = crate::plthook::restore_owner(&self.id);
         if restored > 0 {

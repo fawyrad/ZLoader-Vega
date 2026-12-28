@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 const FLAG: &str = "--rotate-logs";
 const DEFAULT_VARDIR: &str = "/data/adb/zloader-vector";
-/// v0.6.3-119：debug/release 共用同一组保守上限（默认 256 KB，保留最近 120 行），
+/// v0.6.4-121：debug/release 共用同一组保守上限（默认 256 KB，保留最近 120 行），
 /// 覆盖 inject.log / companion.log，保持真机日志极低占用。
 const DEFAULT_MAX_KB: u64 = 256;
 const TAIL_LINES: usize = 120;

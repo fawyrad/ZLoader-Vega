@@ -32,7 +32,7 @@ static E2E_BUCKETS: [AtomicU64; 5] = [
 ];
 
 const PACKAGES_LIST: &str = "/data/system/packages.list";
-const SCOPE_SOCK: &str = "/dev/zloader-lsposed/scope.sock";
+const SCOPE_SOCK: &str = common::sock::SCOPE_SOCK;
 /// v0.1-beta10：内存态 LSPosed 分流 UID 集合（供 loader.rs 在注入期直接 poke 写入
 /// ZLB_WANT_LSPOSED，目标进程不再读取任何清单文件，彻底消除 system_file 规则）。
 static LSPOSED_UID_CACHE: std::sync::OnceLock<std::sync::RwLock<HashSet<i32>>> =
@@ -91,10 +91,10 @@ fn peer_cred(stream: &tokio::net::UnixStream) -> Option<PeerUcred> {
 ///     **只**要第三方模块，不能把 liblsposed.so 也塞进去。
 /// 以前两者共用一份 allow.list，loader 无从区分，只能一律加载 LSPosed，
 /// 于是春秋这类检测在纯第三方目标里直接看到
-/// `Zygisk detected: loader=/dev/zloader-lsposed/liblsposed.so`。
+/// `Zygisk detected: loader=/dev/.zloader/lsposed/liblsposed.so`。
 /// 现在把"要 LSPosed 的 uid"单独摊成一份纯数字清单，loader 按 uid 精确匹配。
-const LSPOSED_UIDS: &str = "/dev/zloader-lsposed/lsposed_uids.list";
-const LSPOSED_UIDS_TMP: &str = "/dev/zloader-lsposed/.lsposed_uids.list.tmp";
+const LSPOSED_UIDS: &str = "/dev/.zloader/lsposed/lsposed_uids.list";
+const LSPOSED_UIDS_TMP: &str = "/dev/.zloader/lsposed/.lsposed_uids.list.tmp";
 const LSPOSED_UIDS_CONTEXT: &str = "u:object_r:system_file:s0";
 /// system_server：无论清单内容如何都必须加载，否则系统服务直接哑火。
 const SYSTEM_UID: i32 = 1000;

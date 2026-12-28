@@ -447,7 +447,7 @@ fn serve_zn_companion(client_fd: c_int, id: &str, used: &str, sym: *mut c_void) 
 fn serve_module_companion(client_fd: c_int, id: &str, path: &str) {
     // v0.1-beta6 P2-E：只认模块真身。
     //
-    // 旧实现优先 dlopen `/dev/zloader-lsposed/modules/<id>.so` —— 那是 post-fs-data
+    // 旧实现优先 dlopen `/dev/.zloader/lsposed/modules/<id>.so` —— 那是 post-fs-data
     // 抄进 tmpfs 的镜像副本，权限 0644、标签 system_file，**任何 App 都读得到**，
     // 而这条路径上的文件正是"root 进程接下来要 dlopen 的代码"。虽然 App 写不了
     // system_file，但把"要执行的镜像"和"可读的展示副本"合成同一条路径，等于给

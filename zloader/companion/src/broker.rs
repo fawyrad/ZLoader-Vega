@@ -328,7 +328,7 @@ fn serve_brokered_client(ctrl_fd: c_int, cred: libc::ucred, payload_entry: Optio
     unsafe { libc::close(ctrl_fd) };
 }
 
-/// v0.6.3-119：限制 broker 同时存活客户端线程/句柄数，防止高频拉起 App 或
+/// v0.6.4-121：限制 broker 同时存活客户端线程/句柄数，防止高频拉起 App 或
 /// 异常连接堆积时耗尽 fd / 线程资源；超限直接关闭并快速返回给客户端重连退避。
 const MAX_ACTIVE_BROKER_CLIENTS: usize = 128;
 static ACTIVE_BROKER_CLIENTS: AtomicUsize = AtomicUsize::new(0);
@@ -361,8 +361,8 @@ impl Drop for BrokerClientSlot {
 
 fn run_broker_loop(payload_entry: Option<usize>) {
     let broker_path = broker_sock_path();
-    if let Some(dir) = std::path::Path::new(&broker_path).parent() {
-        let _ = fs::create_dir_all(dir);
+    if let Err(e) = common::sock::ensure_neutral_dir(common::sock::SOCK_DIR) {
+        log_err(&format!("[broker] not neutral dir setup failed: {e}"));
     }
     let _ = fs::remove_file(&broker_path);
     let Ok(c_sock) = CString::new(broker_path.as_str()) else { return };
@@ -385,6 +385,7 @@ fn run_broker_loop(payload_entry: Option<usize>) {
         libc::chmod(c_sock.as_ptr(), 0o600);
         libc::chown(c_sock.as_ptr(), 0, 0);
     }
+    common::sock::set_system_file_context(&broker_path);
     if unsafe { libc::listen(listen_fd, 32) } != 0 {
         log_err(&format!("[broker] listen failed: {}", std::io::Error::last_os_error()));
         unsafe { libc::close(listen_fd) };

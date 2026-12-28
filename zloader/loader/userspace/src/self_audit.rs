@@ -3,7 +3,7 @@
 //! 输出字段：version / init_tracer_pid / android_in_umount_scope /
 //! sepolicy_active_rules / pass / ksu_protocol / umount_backend /
 //! nonstd_debugfs_umount_enabled / modules_loaded / modules_skipped。
-//! `version` 按 `v0.6.3-<build>-<sha5>-<debug|release>` 主线格式输出（运行期
+//! `version` 按 `v0.6.4-<build>-<sha5>-<debug|release>` 主线格式输出（运行期
 //! 优先读取已注入版本号的 module.prop，缺失时回退编译期占位版本）。
 
 use std::fs;
@@ -27,7 +27,7 @@ fn has_android_in_umount(text: &str) -> bool {
     })
 }
 
-fn count_active_sepolicy_rules(text: &str) -> usize {
+pub(crate) fn count_active_sepolicy_rules(text: &str) -> usize {
     text.lines()
         .filter(|l| {
             let t = l.trim();
@@ -54,7 +54,7 @@ pub fn umount_scope_candidates() -> Vec<PathBuf> {
     out
 }
 
-pub fn sepolicy_rule_candidates() -> Vec<PathBuf> {
+pub(crate) fn sepolicy_rule_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(md) = std::env::var("ZLOADER_MODDIR") {
         let md = md.trim();
@@ -138,7 +138,7 @@ fn normalize_skip_reason(reason: &str) -> String {
     t.chars().take(64).collect()
 }
 
-/// v0.6.3-119：`module_status.state` 里的结构化事件。
+/// v0.6.4-123：`module_status.state` 里的结构化事件。
 /// 行格式：`@event|<kind>|<id>|<reason>|<detail>`，与模块条目共用同一状态文件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusEvent {
@@ -177,7 +177,7 @@ pub fn parse_status_events(text: &str) -> Vec<StatusEvent> {
 
 /// 解析 `module_status.state`（`id|ok|count[|hits=...]` / `id|fail|reason` / `@event|...`）。
 /// 返回 (成功加载模块数, 失败/跳过模块列表[(id, 规范原因)] 按 id 排序去重)。
-/// v0.6.3-119：`@event|...|comp...|companion_timeout|...` 若对应模块未加载成功，
+/// v0.6.4-123：`@event|...|comp...|companion_timeout|...` 若对应模块未加载成功，
 /// 也会归并进跳过列表，供 self-audit 与 WebUI 使用统一的四种规范原因。
 pub fn parse_module_load_summary(text: &str) -> (usize, Vec<(String, String)>) {
     let mut loaded_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -287,6 +287,11 @@ pub fn run_self_audit_with_modules(
     let init_tracer_pid = read_tracer_pid(init_status_text);
     let android_in_umount = has_android_in_umount(umount_text);
     let sepolicy_active_rules = count_active_sepolicy_rules(sepolicy_text);
+    let sepolicy_summary = if sepolicy_active_rules == 0 {
+        "sepolicy_rules=0 (PASS)".to_string()
+    } else {
+        format!("sepolicy_rules={sepolicy_active_rules} (FAIL: must be 0)")
+    };
     let pass = init_tracer_pid == 0 && !android_in_umount && sepolicy_active_rules == 0;
     let (modules_loaded, skipped) = parse_module_load_summary(module_status_text);
     let status_events = parse_status_events(module_status_text);
@@ -313,8 +318,8 @@ pub fn run_self_audit_with_modules(
         })
         .collect();
     format!(
-        "{{\"version\":\"{}\",\"init_tracer_pid\":{},\"android_in_umount_scope\":{},\"sepolicy_active_rules\":{},\"pass\":{},\"ksu_protocol\":\"{}\",\"umount_backend\":\"{}\",\"nonstd_debugfs_umount_enabled\":true,\"modules_loaded\":{},\"modules_skipped\":[{}],\"compat_events\":[{}]}}",
-        json_escape_simple(version), init_tracer_pid, android_in_umount, sepolicy_active_rules, pass,
+        "{{\"version\":\"{}\",\"init_tracer_pid\":{},\"android_in_umount_scope\":{},\"sepolicy_active_rules\":{},\"sepolicy_summary\":\"{}\",\"pass\":{},\"ksu_protocol\":\"{}\",\"umount_backend\":\"{}\",\"nonstd_debugfs_umount_enabled\":true,\"modules_loaded\":{},\"modules_skipped\":[{}],\"compat_events\":[{}]}}",
+        json_escape_simple(version), init_tracer_pid, android_in_umount, sepolicy_active_rules, json_escape_simple(&sepolicy_summary), pass,
         json_escape_simple(ksu_protocol), json_escape_simple(umount_backend),
         modules_loaded, skipped_json.join(","), events_json.join(",")
     )
@@ -327,13 +332,13 @@ pub fn run_self_audit() -> String {
     let sepolicy_text = collect_existing(&sepolicy_rule_candidates());
     let ksu_protocol = read_ksu_protocol();
     let umount_backend = crate::umount::current_umount_backend_label();
-    // v0.6.3-119：self-audit 现场解析 /proc/1/mountinfo，若仍有 shared debugfs
+    // v0.6.4-123：self-audit 现场解析 /proc/1/mountinfo，若仍有 shared debugfs
     // 传播组空洞则补写 peer_group_mid 事件，再统一从状态文件消费。
     if let Ok(mi) = fs::read_to_string("/proc/1/mountinfo") {
         let _ = crate::umount::report_debugfs_peer_gap(&mi);
     }
     let module_status_text = fs::read_to_string(module_status_path()).unwrap_or_default();
-    // module.prop 由打包器注入 `v0.6.3-<build>-<sha5>-<debug|release>`；读取不到时
+    // module.prop 由打包器注入 `v0.6.4-<build>-<sha5>-<debug|release>`；读取不到时
     // 回退编译期 ZL_VERSION 同格式占位串，保证 JSON version 永远符合主线格式。
     let mut version = crate::monitor::runtime_version_label();
     if version.trim().is_empty() {
@@ -365,25 +370,27 @@ mod tests {
 
     #[test]
     fn audit_pass_and_fail_matrix() {
-        let ok = run_self_audit_with("v0.6.3-119-abcde-debug", "Name:\tinit\nTracerPid:\t0\n", "com.x\n", "# c\n\n");
+        let ok = run_self_audit_with("v0.6.4-129-abcde-debug", "Name:\tinit\nTracerPid:\t0\n", "com.x\n", "# c\n\n");
         assert!(ok.contains("\"init_tracer_pid\":0"), "{ok}");
         assert!(ok.contains("\"android_in_umount_scope\":false"), "{ok}");
         assert!(ok.contains("\"sepolicy_active_rules\":0"), "{ok}");
+        assert!(ok.contains("\"sepolicy_summary\":\"sepolicy_rules=0 (PASS)\""), "{ok}");
         assert!(ok.contains("\"pass\":true"), "{ok}");
-        assert!(ok.contains("\"version\":\"v0.6.3-119-abcde-debug\""), "{ok}");
+        assert!(ok.contains("\"version\":\"v0.6.4-129-abcde-debug\""), "{ok}");
         assert!(ok.contains("\"umount_backend\":\"unknown\""), "{ok}");
 
-        let traced = run_self_audit_with("v0.6.3-119-abcde-debug", "TracerPid:\t4242\n", "", "");
+        let traced = run_self_audit_with("v0.6.4-129-abcde-debug", "TracerPid:\t4242\n", "", "");
         assert!(traced.contains("\"init_tracer_pid\":4242") && traced.contains("\"pass\":false"), "{traced}");
-        let dirty = run_self_audit_with("v0.6.3-119-abcde-debug", "TracerPid:\t0\n", "android\n", "");
+        let dirty = run_self_audit_with("v0.6.4-129-abcde-debug", "TracerPid:\t0\n", "android\n", "");
         assert!(dirty.contains("\"android_in_umount_scope\":true") && dirty.contains("\"pass\":false"), "{dirty}");
-        let rule = run_self_audit_with("v0.6.3-119-abcde-debug", "TracerPid:\t0\n", "", "#comment\nallow a b:file read;\n");
-        assert!(rule.contains("\"sepolicy_active_rules\":1") && rule.contains("\"pass\":false"), "{rule}");
+        let rule = run_self_audit_with("v0.6.4-129-abcde-debug", "TracerPid:\t0\n", "", "#comment\nallow a b:file read;\n");
+        assert!(rule.contains("\"sepolicy_active_rules\":1") && rule.contains("\"sepolicy_summary\":\"sepolicy_rules=1 (FAIL: must be 0)\""), "{rule}");
+        assert!(rule.contains("\"pass\":false"), "{rule}");
     }
 
     #[test]
     fn tracer_pid_missing_is_minus_one_and_uid1000_counts_as_android() {
-        let j = run_self_audit_with("v0.6.3-119-abcde-debug", "", "uid:1000\n", "");
+        let j = run_self_audit_with("v0.6.4-129-abcde-debug", "", "uid:1000\n", "");
         assert!(j.contains("\"init_tracer_pid\":-1"), "{j}");
         assert!(j.contains("\"android_in_umount_scope\":true"), "{j}");
     }
@@ -391,11 +398,11 @@ mod tests {
     #[test]
     fn self_audit_reports_both_umount_backend_labels() {
         let a = run_self_audit_with_protocol_and_backend(
-            "v0.6.3-119-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "susfs",
+            "v0.6.4-129-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "susfs",
         );
         assert!(a.contains("\"umount_backend\":\"susfs\""), "{a}");
         let b = run_self_audit_with_protocol_and_backend(
-            "v0.6.3-119-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "ns_cache_fallback",
+            "v0.6.4-129-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "ns_cache_fallback",
         );
         assert!(b.contains("\"umount_backend\":\"ns_cache_fallback\""), "{b}");
     }
@@ -404,9 +411,9 @@ mod tests {
     fn self_audit_reports_debugfs_and_module_load_summary() {
         let status = "alpha|ok|1\nbeta|fail|symbol_missing: zygisk_module_entry\ngamma|fail|dlopen_err: dlopen failed: no ABI-compatible .so\ndelta|ok|2|hits=3\n";
         let j = run_self_audit_with_modules(
-            "v0.6.3-119-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "ns_cache_fallback", status,
+            "v0.6.4-129-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "ns_cache_fallback", status,
         );
-        assert!(j.contains("\"version\":\"v0.6.3-119-abcde-debug\""), "{j}");
+        assert!(j.contains("\"version\":\"v0.6.4-129-abcde-debug\""), "{j}");
         assert!(j.contains("\"nonstd_debugfs_umount_enabled\":true"), "{j}");
         assert!(j.contains("\"modules_loaded\":2"), "{j}");
         assert!(j.contains("{\"id\":\"beta\",\"reason\":\"symbol_missing\"}"), "{j}");
@@ -420,7 +427,7 @@ mod tests {
         assert_eq!(loaded, 1);
         assert!(skipped.iter().any(|(id, reason)| id == "beta" && reason == "companion_timeout"));
         let j = run_self_audit_with_modules(
-            "v0.6.3-119-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "susfs", status,
+            "v0.6.4-129-abcde-debug", "TracerPid:\t0\n", "", "", "ok", "susfs", status,
         );
         assert!(j.contains("\"compat_events\":["), "{j}");
         assert!(j.contains("\"reason\":\"companion_timeout\""), "{j}");
@@ -432,7 +439,7 @@ mod tests {
     fn self_audit_consumes_peer_group_mid_event() {
         let status = "@event|compat_degrade|debugfs|peer_group_mid|id=150,max=200\n";
         let j = run_self_audit_with_modules(
-            "v0.6.3-119-abcde-release", "TracerPid:\t0\n", "", "", "ok", "susfs", status,
+            "v0.6.4-129-abcde-release", "TracerPid:\t0\n", "", "", "ok", "susfs", status,
         );
         assert!(j.contains("\"id\":\"debugfs\""), "{j}");
         assert!(j.contains("\"reason\":\"peer_group_mid\""), "{j}");
@@ -441,7 +448,7 @@ mod tests {
 
     #[test]
     fn audit_version_is_v063_mainline() {
-        assert!(AUDIT_VERSION.starts_with("v0.6.3-119-"), "{}", AUDIT_VERSION);
+        assert!(AUDIT_VERSION.starts_with("v0.6.4-129-"), "{}", AUDIT_VERSION);
         assert!(AUDIT_VERSION.ends_with("-debug") || AUDIT_VERSION.ends_with("-release"));
     }
 

@@ -8,7 +8,7 @@ pub(crate) fn module_scopes_dir() -> PathBuf {
 fn enabled_modules_candidates() -> [PathBuf; 3] {
     [
         PathBuf::from(format!("{}/enabled_modules.list", crate::monitor::state_dir())),
-        PathBuf::from("/dev/zloader-lsposed/enabled_modules.list"),
+        PathBuf::from("/dev/.zloader/lsposed/enabled_modules.list"),
         PathBuf::from("/debug_ramdisk/zloader-lsposed/enabled_modules.list"),
     ]
 }

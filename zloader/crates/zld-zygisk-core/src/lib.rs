@@ -2,7 +2,7 @@
 //!
 //! v0.2 合同边界（本 crate 的红线）：
 //! * **零** `aya` / eBPF / `tokio` 依赖；
-//! * **零** `/dev/zloader-lsposed` / `/data/adb` 硬编码路径；
+//! * **零** `/dev/.zloader/lsposed` / `/data/adb` 硬编码路径；
 //! * **零** 全局 companion socket；所有外部访问经 [`backend::RuntimeBackend`]；
 //! * `crate-type = ["rlib"]`，供 `lsposed-loader`（cdylib）与 XLoader M4-A 共同引用。
 //!
